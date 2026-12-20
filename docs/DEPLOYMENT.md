@@ -75,3 +75,14 @@ Open `http://127.0.0.1:4173` to verify:
 - 4/4 Fail-Closed Chaos Drills (`0` clearnet leaks)
 - Local SHA-256 verification badge + Markdown/JSON report export
 - Live zero-wallet BSC Testnet / opBNB RPC Inspector
+
+---
+
+## 6. Sample Report Egress IP & Redaction Option
+
+- In `docs/sample-audit-report.json` and `docs/sample-audit-report.md`, the direct baseline IP (`56.10.150.108`) is the **public egress IP of the dedicated audit runner node** used during live verification. It is preserved verbatim so judges can independently verify the report's deterministic SHA-256 digest (`dc15834ad274e6f2af49e518257f3a693a3c9b1418067d565b47b7718541c739`) via `hopproof verify-report docs/sample-audit-report.json`.
+- When running new audits from a personal or corporate network, pass `--redact-direct-ip` to mask the direct baseline IP (e.g., `56.10.x.x`) in exported JSON and Markdown reports while still computing real `ipSeparated` verification and a valid SHA-256 digest:
+  ```sh
+  node packages/cli/dist/cli.js audit --live-nym --redact-direct-ip --samples 3 \
+    --out-json report.json --out-md report.md
+  ```

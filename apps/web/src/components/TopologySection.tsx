@@ -5,9 +5,15 @@ import {
   type NetworkDomain
 } from '@hopproof/core';
 
+export type TopologyMode =
+  | 'live_connected'
+  | 'snapshot_verified'
+  | 'fail_closed_standby';
+
 interface TopologySectionProps {
   circuitState: CircuitState;
-  nymConnected: boolean;
+  topologyMode: TopologyMode;
+  snapshotMeta: string;
 }
 
 type DomainFilter = 'all' | NetworkDomain;
@@ -23,7 +29,8 @@ const FILTER_OPTIONS: { value: DomainFilter; label: string }[] = [
 
 export function TopologySection({
   circuitState,
-  nymConnected
+  topologyMode,
+  snapshotMeta
 }: TopologySectionProps) {
   const [filter, setFilter] = useState<DomainFilter>('all');
 
@@ -39,11 +46,28 @@ export function TopologySection({
         ? 'var(--warn-border)'
         : 'var(--accent)';
 
-  const mixnetStroke = nymConnected
+  const isLiveBrowser = topologyMode === 'live_connected';
+  const isSnapshot = topologyMode === 'snapshot_verified';
+
+  const mixnetStroke = isLiveBrowser
     ? 'var(--ok-border)'
-    : circuitState === 'CIRCUIT_OPEN_FAIL_CLOSED'
-      ? 'var(--danger-border)'
-      : 'var(--border-strong)';
+    : isSnapshot
+      ? 'var(--accent)'
+      : circuitState === 'CIRCUIT_OPEN_FAIL_CLOSED'
+        ? 'var(--danger-border)'
+        : 'var(--warn-border)';
+
+  const mixnetStatusFill = isLiveBrowser
+    ? 'var(--ok-ink)'
+    : isSnapshot
+      ? 'var(--accent)'
+      : 'var(--warn-ink)';
+
+  const mixnetStatusText = isLiveBrowser
+    ? 'LIVE_CONNECTED (browser)'
+    : isSnapshot
+      ? `Snapshot verified (CLI · ${snapshotMeta.split(' · ')[1] ?? 'ws-9000'})`
+      : 'Fail-closed standby';
 
   return (
     <section id="topology" className="section-block" aria-labelledby="topology-h2">
@@ -59,6 +83,36 @@ export function TopologySection({
       </div>
 
       <div className="topology-stage" aria-label="HopProof routing path diagram">
+        <div className="topology-banner" data-testid="topology-provenance-banner">
+          {isLiveBrowser ? (
+            <>
+              <span className="status-cell status-ok">LIVE_CONNECTED (browser)</span>
+              <span className="metric-sub">
+                Live browser <code>@nymproject/mix-fetch</code> tunnel is active.
+              </span>
+            </>
+          ) : isSnapshot ? (
+            <>
+              <span className="status-cell status-neutral">
+                Viewing verified CLI snapshot ({snapshotMeta})
+              </span>
+              <span className="metric-sub">
+                Browser Nym tunnel is not connected yet — displaying SHA-256 verified CLI
+                evidence.
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="status-cell status-warn">Fail-closed standby</span>
+              <span className="metric-sub">
+                Browser Mixnet tunnel unavailable; <code>MIXNET_REQUIRED</code> flows
+                hard-block with 0 clearnet fallback.
+              </span>
+            </>
+          )}
+        </div>
+
+        {/* Desktop horizontal SVG topology (>768px) */}
         <svg
           className="topology-svg"
           viewBox="0 0 920 226"
@@ -168,27 +222,28 @@ export function TopologySection({
           <line
             x1="446"
             y1="78"
-            x2="500"
+            x2="492"
             y2="78"
             stroke={mixnetStroke}
             strokeWidth="2"
-            strokeDasharray={nymConnected ? undefined : '5 4'}
+            strokeDasharray={isLiveBrowser ? undefined : '5 4'}
             markerEnd="url(#arrow-primary)"
           />
 
           {/* Node 3: Nym Mixnet */}
           <rect
-            x="508"
+            x="500"
             y="26"
-            width="184"
+            width="208"
             height="100"
             rx="8"
             fill="var(--bg-surface)"
             stroke={mixnetStroke}
             strokeWidth="1.75"
+            strokeDasharray={isSnapshot ? '5 3' : undefined}
           />
           <text
-            x="522"
+            x="512"
             y="54"
             fill="var(--ink-primary)"
             fontSize="13.5"
@@ -197,7 +252,7 @@ export function TopologySection({
             Nym Mixnet
           </text>
           <text
-            x="522"
+            x="512"
             y="74"
             fill="var(--ink-muted)"
             fontSize="11.5"
@@ -205,17 +260,17 @@ export function TopologySection({
           >
             @nymproject/mix-fetch
           </text>
-          <text x="522" y="95" fill="var(--ink-muted)" fontSize="12">
+          <text x="512" y="95" fill="var(--ink-muted)" fontSize="12">
             3-hop Sphinx routing
           </text>
           <text
-            x="522"
+            x="512"
             y="113"
-            fill={nymConnected ? 'var(--ok-ink)' : 'var(--warn-ink)'}
-            fontSize="11.5"
+            fill={mixnetStatusFill}
+            fontSize="10.8"
             fontWeight="600"
           >
-            {nymConnected ? 'LIVE_MIXNET ready' : 'Fail-closed standby'}
+            {mixnetStatusText}
           </text>
 
           {/* Isolated Audit Baseline Control Lane */}
@@ -239,21 +294,21 @@ export function TopologySection({
 
           {/* Fan-out Arrows 3 -> Targets */}
           <path
-            d="M 692 64 L 742 42"
+            d="M 708 64 L 742 42"
             fill="none"
             stroke="var(--accent)"
             strokeWidth="1.5"
             markerEnd="url(#arrow-primary)"
           />
           <path
-            d="M 692 78 L 742 96"
+            d="M 708 78 L 742 96"
             fill="none"
             stroke="var(--accent)"
             strokeWidth="1.5"
             markerEnd="url(#arrow-primary)"
           />
           <path
-            d="M 692 94 L 742 146"
+            d="M 708 94 L 742 146"
             fill="none"
             stroke="var(--accent)"
             strokeWidth="1.5"
@@ -332,6 +387,82 @@ export function TopologySection({
             LCD params &amp; SP status
           </text>
         </svg>
+
+        {/* Mobile responsive vertical flow (<=768px, zero clipping) */}
+        <div
+          className="topology-mobile"
+          role="list"
+          aria-label="HopProof routing path steps"
+        >
+          <div className="topo-node" role="listitem">
+            <div className="topo-node-title">1. dApp Client / CLI</div>
+            <div className="topo-node-sub">
+              Zero-wallet audit &amp; optional EIP-1193 RPC
+            </div>
+          </div>
+
+          <div className="topo-arrow" aria-hidden="true">
+            ↓
+          </div>
+
+          <div
+            className={`topo-node topo-node-guard ${
+              circuitState === 'CIRCUIT_OPEN_FAIL_CLOSED'
+                ? 'is-danger'
+                : circuitState === 'DEGRADED_RETRYING'
+                  ? 'is-warn'
+                  : 'is-accent'
+            }`}
+            role="listitem"
+          >
+            <div className="topo-node-title">2. HopProof Guard</div>
+            <div className="topo-node-mono">{circuitState}</div>
+            <div className="topo-node-sub">
+              9 MIXNET_REQUIRED flows · 0 silent clearnet fallbacks
+            </div>
+          </div>
+
+          <div className="topo-arrow" aria-hidden="true">
+            ↓
+          </div>
+
+          <div
+            className={`topo-node topo-node-mixnet ${
+              isLiveBrowser ? 'is-ok' : isSnapshot ? 'is-snapshot' : 'is-warn'
+            }`}
+            role="listitem"
+          >
+            <div className="topo-node-title">3. Nym Mixnet</div>
+            <div className="topo-node-mono">@nymproject/mix-fetch</div>
+            <div className="topo-node-sub">3-hop Sphinx routing</div>
+            <div className="topo-node-status">{mixnetStatusText}</div>
+          </div>
+
+          <div className="topo-arrow" aria-hidden="true">
+            ↓
+          </div>
+
+          <div className="topo-targets" role="listitem">
+            <div className="topo-target-card">
+              <div className="topo-node-title">BSC Testnet (97)</div>
+              <div className="topo-node-sub">RPC read &amp; raw tx</div>
+            </div>
+            <div className="topo-target-card">
+              <div className="topo-node-title">opBNB Testnet (5611)</div>
+              <div className="topo-node-sub">L2 state &amp; balance</div>
+            </div>
+            <div className="topo-target-card">
+              <div className="topo-node-title">BNB Greenfield</div>
+              <div className="topo-node-sub">LCD params &amp; SP status</div>
+            </div>
+          </div>
+
+          <div className="topo-audit-lane" role="listitem">
+            <span className="mono">
+              Audit control only (public canary / Echo baseline)
+            </span>
+          </div>
+        </div>
       </div>
 
       <div className="section-head">
@@ -385,7 +516,7 @@ export function TopologySection({
                     : 'status-warn';
               return (
                 <tr key={flow.id}>
-                  <th scope="row" className="mono">
+                  <th scope="row" className="mono flow-id-cell">
                     {flow.id}
                   </th>
                   <td data-label="Network" className="mono">

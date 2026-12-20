@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { fileURLToPath } from 'node:url';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import {
@@ -45,6 +46,7 @@ Usage:
         --samples <n>              Samples per flow (default: 3)
         --timeout-ms <ms>          Nym tunnel connect timeout in ms (default: 45000)
         --request-timeout-ms <ms>  Per-request Mixnet timeout in ms (default: 35000)
+        --redact-direct-ip         Mask runner's direct clearnet egress IP in exported reports
         --debug-nym                Enable verbose smolmix debug logging
         --out-json <path>          Output JSON report path
         --out-md <path>            Output Markdown report path
@@ -136,6 +138,7 @@ async function cmdAudit(args: string[]): Promise<number> {
   const preferredIpr = getArgValue(args, '--preferred-ipr')?.trim();
   const tlsMode = parseTlsMode(getArgValue(args, '--tls-mode'));
   const autoPickGateway = !args.includes('--no-auto-pick-gateway');
+  const redactDirectIp = args.includes('--redact-direct-ip');
   const debugNym = args.includes('--debug-nym');
 
   if (!tlsMode) {
@@ -198,6 +201,7 @@ async function cmdAudit(args: string[]): Promise<number> {
     samplesPerFlow: samples,
     mixnetConnectTimeoutMs: timeoutMs,
     mixnetRequestTimeoutMs: requestTimeoutMs,
+    redactDirectIp,
     onProgress: (msg) => console.log(`[hopproof] ${msg}`)
   });
 
@@ -230,14 +234,46 @@ async function cmdAudit(args: string[]): Promise<number> {
   return 0;
 }
 
-async function cmdVerifyReport(args: string[]): Promise<number> {
+export async function cmdVerifyReport(args: string[]): Promise<number> {
   const target = args[0];
   if (!target) {
-    console.error('Error: missing <report.json> path.');
+    console.error('Error: missing <report.json> path. Usage: hopproof verify-report <report.json>');
     return 1;
   }
-  const raw = await readFile(resolve(target), 'utf8');
-  const parsed = JSON.parse(raw) as RoutingAuditReport;
+
+  const resolvedPath = resolve(target);
+  let raw: string;
+  try {
+    raw = await readFile(resolvedPath, 'utf8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT') {
+      console.error(`Error: report file not found: ${target}`);
+    } else if (code === 'EISDIR') {
+      console.error(`Error: expected a JSON report file, got directory: ${target}`);
+    } else {
+      console.error(
+        `Error: unable to read report file "${target}" (${err instanceof Error ? err.message : String(err)})`
+      );
+    }
+    return 1;
+  }
+
+  let parsed: RoutingAuditReport;
+  try {
+    parsed = JSON.parse(raw) as RoutingAuditReport;
+  } catch {
+    console.error(`Error: "${target}" is not valid JSON.`);
+    return 1;
+  }
+
+  if (!parsed || typeof parsed !== 'object' || !parsed.payload || !parsed.integrity?.sha256) {
+    console.error(
+      `Error: "${target}" is missing required HopProof report fields (payload / integrity.sha256).`
+    );
+    return 1;
+  }
+
   const result = await verifySignedRoutingReport(parsed);
 
   if (result.valid) {
@@ -258,39 +294,37 @@ async function cmdVerifyReport(args: string[]): Promise<number> {
   return 1;
 }
 
-async function main(): Promise<void> {
-  const [command, ...rest] = process.argv.slice(2);
-  let exitCode = 0;
-
+export async function runCli(argv: string[]): Promise<number> {
+  const [command, ...rest] = argv;
   switch (command) {
     case 'flows':
-      exitCode = await cmdFlows(rest);
-      break;
+      return cmdFlows(rest);
     case 'gateways':
-      exitCode = await cmdGateways(rest);
-      break;
+      return cmdGateways(rest);
     case 'audit':
-      exitCode = await cmdAudit(rest);
-      break;
+      return cmdAudit(rest);
     case 'verify-report':
-      exitCode = await cmdVerifyReport(rest);
-      break;
+      return cmdVerifyReport(rest);
     case '--help':
     case '-h':
     case undefined:
       printHelp();
-      exitCode = 0;
-      break;
+      return 0;
     default:
       console.error(`Unknown command: ${command}`);
       printHelp();
-      exitCode = 1;
+      return 1;
   }
-
-  process.exit(exitCode);
 }
 
-main().catch((err) => {
-  console.error('[hopproof] Fatal error:', err);
-  process.exit(1);
-});
+const isEntrypoint =
+  process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url));
+
+if (isEntrypoint) {
+  runCli(process.argv.slice(2))
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      console.error('[hopproof] Fatal error:', err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    });
+}

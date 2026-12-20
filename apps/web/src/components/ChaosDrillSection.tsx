@@ -8,8 +8,9 @@ import {
 
 interface ChaosDrillSectionProps {
   circuitState: CircuitState;
-  activeFault: FaultScenario | null;
-  drills: ChaosDrillResult[];
+  snapshotDrills: ChaosDrillResult[];
+  sessionDrills: Partial<Record<FaultScenario, ChaosDrillResult>>;
+  chaosNotice: string;
   auditEvents: AuditEvent[];
   blockedCount: number;
   clearnetLeakCount: number;
@@ -27,8 +28,9 @@ const SCENARIOS: FaultScenario[] = [
 
 export function ChaosDrillSection({
   circuitState,
-  activeFault,
-  drills,
+  snapshotDrills,
+  sessionDrills,
+  chaosNotice,
   auditEvents,
   blockedCount,
   clearnetLeakCount,
@@ -36,6 +38,9 @@ export function ChaosDrillSection({
   onRunAllDrills,
   onResetCircuit
 }: ChaosDrillSectionProps) {
+  const sessionPassedCount = SCENARIOS.filter((s) => sessionDrills[s]?.blocked).length;
+  const snapshotPassedCount = snapshotDrills.filter((d) => d.blocked).length;
+
   return (
     <section id="chaos" className="section-block" aria-labelledby="chaos-h2">
       <div className="section-head">
@@ -63,10 +68,14 @@ export function ChaosDrillSection({
         <div className="metric-cell">
           <span className="metric-label">Current circuit state</span>
           <span className="metric-value mono-compact">{circuitState}</span>
+          <span className="metric-sub">Live browser FailClosedGuard FSM</span>
         </div>
         <div className="metric-cell">
-          <span className="metric-label">Hard-blocked requests</span>
-          <span className="metric-value tabular">{blockedCount}</span>
+          <span className="metric-label">Live session blocked requests</span>
+          <span className="metric-value tabular" data-testid="chaos-blocked-count">
+            {blockedCount}
+          </span>
+          <span className="metric-sub">Direct from guard.getStats().blockedCount</span>
         </div>
         <div className="metric-cell">
           <span className="metric-label">Clearnet leaks detected</span>
@@ -77,50 +86,63 @@ export function ChaosDrillSection({
               {clearnetLeakCount} leaks
             </span>
           </span>
+          <span className="metric-sub">Strict fail-closed zero-fallback guarantee</span>
         </div>
         <div className="metric-cell">
-          <span className="metric-label">Verified scenarios</span>
-          <span className="metric-value tabular">
-            {drills.filter((d) => d.blocked).length} / 4 blocked
+          <span className="metric-label">Session drills verified</span>
+          <span className="metric-value tabular" data-testid="chaos-session-verified">
+            {sessionPassedCount} / 4 run
+          </span>
+          <span className="metric-sub">
+            Snapshot evidence: {snapshotPassedCount} / 4 passed (CLI)
           </span>
         </div>
       </div>
 
+      {chaosNotice && (
+        <div className="notice-bar ok" role="status" aria-live="polite">
+          {chaosNotice}
+        </div>
+      )}
+
       <div className="drill-grid">
         {SCENARIOS.map((scenario) => {
           const meta = FAULT_SCENARIO_META[scenario];
-          const latest = drills.find((d) => d.scenario === scenario);
-          const isInjected = activeFault === scenario;
+          const liveResult = sessionDrills[scenario];
+          const snapshotResult = snapshotDrills.find((d) => d.scenario === scenario);
+          const isTripped = Boolean(liveResult?.blocked);
 
           return (
-            <div key={scenario} className="drill-item">
+            <div key={scenario} className="drill-item" data-drill-scenario={scenario}>
               <div>
                 <div className="drill-head">
                   <h3 className="drill-title">{meta.title}</h3>
                   <span
-                    className={`status-cell ${latest?.blocked ? 'status-danger' : 'status-neutral'}`}
+                    className={`status-cell ${isTripped ? 'status-danger' : 'status-neutral'}`}
                   >
-                    {latest?.blocked ? 'FAIL_CLOSED_BLOCKED' : 'Ready'}
+                    {isTripped ? 'FAIL_CLOSED_BLOCKED' : 'Ready'}
                   </span>
                 </div>
                 <p className="drill-desc">{meta.description}</p>
               </div>
 
-              <div className="inline-actions">
-                <label className="switch-row">
-                  <input
-                    type="checkbox"
-                    {...({ switch: '' } as Record<string, string>)}
-                    checked={isInjected || Boolean(latest?.blocked)}
-                    onChange={() => onTriggerDrill(scenario)}
-                  />
-                  Trigger drill ({scenario})
-                </label>
-                {latest && (
+              <div className="inline-actions drill-actions">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => onTriggerDrill(scenario)}
+                >
+                  {isTripped ? 'Re-run drill' : 'Run drill'}
+                </button>
+                {liveResult ? (
                   <span className="metric-sub mono">
-                    Leaks: {latest.clearnetLeaks} | {latest.provenance}
+                    Live: {liveResult.clearnetLeaks} leaks · {liveResult.circuitStateAfter}
                   </span>
-                )}
+                ) : snapshotResult?.blocked ? (
+                  <span className="metric-sub mono">
+                    Snapshot evidence: PASS ({snapshotResult.clearnetLeaks} leaks)
+                  </span>
+                ) : null}
               </div>
             </div>
           );
@@ -132,14 +154,14 @@ export function ChaosDrillSection({
         <div className="log-box" role="log" aria-live="polite">
           {auditEvents.length === 0 ? (
             <div className="metric-sub">
-              Trigger any chaos drill or live routing audit to inspect real-time guard
-              decisions.
+              Click any “Run drill” button or run a live routing audit to inspect
+              real-time guard decisions.
             </div>
           ) : (
             auditEvents.slice(0, 14).map((evt) => (
               <div key={evt.id} className="log-line">
                 <span className="metric-sub">
-                  {new Date(evt.timestamp).toLocaleTimeString()}
+                  {new Date(evt.timestamp).toISOString().slice(11, 19)} UTC
                 </span>
                 <span
                   className={`status-cell ${

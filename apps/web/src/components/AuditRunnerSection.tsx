@@ -25,9 +25,17 @@ interface AuditRunnerSectionProps {
   onChangeTlsMode: (mode: NymTlsMode) => void;
   onChangePreferredGateway: (value: string) => void;
   onChangePreferredIpr: (value: string) => void;
+  onPinGateway: (identityKey: string, protocol: string, rttMs: number | null) => void;
   onProbeGateways: () => void;
   onRetryMixnet: () => void;
   onRunAudit: () => void;
+  onRestoreSnapshot: () => void;
+}
+
+function formatUtcTimestamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${d.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 }
 
 export function AuditRunnerSection({
@@ -48,9 +56,11 @@ export function AuditRunnerSection({
   onChangeTlsMode,
   onChangePreferredGateway,
   onChangePreferredIpr,
+  onPinGateway,
   onProbeGateways,
   onRetryMixnet,
-  onRunAudit
+  onRunAudit,
+  onRestoreSnapshot
 }: AuditRunnerSectionProps) {
   const { echoIp, environment } = report.payload;
   const gwInputId = useId();
@@ -89,14 +99,26 @@ export function AuditRunnerSection({
           </p>
         </div>
 
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={busy || gwInvalid || iprInvalid}
-          onClick={onRunAudit}
-        >
-          {running ? 'Running audit...' : 'Run live routing audit'}
-        </button>
+        <div className="inline-actions">
+          {isLiveBrowserRun && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy}
+              onClick={onRestoreSnapshot}
+            >
+              Restore verified CLI snapshot
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={busy || gwInvalid || iprInvalid}
+            onClick={onRunAudit}
+          >
+            {running ? 'Running audit...' : 'Run live routing audit'}
+          </button>
+        </div>
       </div>
 
       <div className="inline-actions">
@@ -286,7 +308,7 @@ export function AuditRunnerSection({
                         type="button"
                         className="btn-secondary mono"
                         disabled={busy}
-                        onClick={() => onChangePreferredGateway(c.identityKey)}
+                        onClick={() => onPinGateway(c.identityKey, c.protocol, c.rttMs)}
                         title={`Pin ${c.identityKey} (${c.protocol.toUpperCase()} ${c.rttMs}ms)`}
                       >
                         Pin {c.identityKey.slice(0, 10)}… ({c.protocol.toUpperCase()}{' '}
@@ -300,11 +322,12 @@ export function AuditRunnerSection({
         </div>
       </details>
 
-      {progressText && (
-        <div className="notice-bar" role="status" aria-live="polite">
-          {progressText}
-        </div>
-      )}
+      {progressText &&
+        progressText !== gatewayPickerReport?.diagnosticNote && (
+          <div className="notice-bar" role="status" aria-live="polite">
+            {progressText}
+          </div>
+        )}
 
       <div className="metrics-strip">
         <div className="metric-cell">
@@ -352,7 +375,7 @@ export function AuditRunnerSection({
             {isLiveBrowserRun ? 'Live browser run' : 'Verified CLI snapshot'}
           </span>
           <span className="metric-sub mono">
-            {new Date(report.payload.generatedAt).toLocaleString()}
+            {formatUtcTimestamp(report.payload.generatedAt)}
           </span>
         </div>
       </div>
