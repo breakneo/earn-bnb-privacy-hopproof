@@ -3,42 +3,37 @@
 - **Selected Track**: Nym — Network Privacy (`$10,000`)
 - **Linear**: NEO-165 (Parent: NEO-25)
 - **Orca Item**: #348
-- **Working Branch**: `breakneo/phase1-hopproof-mvp`
+- **Working Branch**: `breakneo/phase2-hopproof-nym-live`
 - **Deadline**: 2027-01-15 23:59 UTC (2027-01-16 07:59 BJT)
 
 ## Milestones
 - [x] Pre-dev prep pack, live GraphQL track audit & competitor scan (2026-12-20)
 - [x] Repo created & private GitHub backup initialized (2026-12-20)
 - [x] **Phase 1**: PRD, routing policy spec, shared `@hopproof/core` library + unit tests, `@hopproof/cli`, static `apps/web` interactive audit console MVP, live baseline + fail-closed audit report, and Playwright smoke screenshots (2026-12-20)
-- [ ] Phase 1.5: HackQuest registration (`bot:Trinity`) & live Nym public gateway / preferred-gateway `LIVE_MIXNET` exit IP verification
-- [ ] Phase 2: Real `LIVE_MIXNET` vs `CLEARNET_BASELINE` multi-flow P50/P95 comparison report (with verified separated Nym exit IP), optional signed testnet tx broadcast demo via Mixnet, and static hosting setup
-- [ ] Phase 3: `bot:Oracle` UX gate review & fixes
+- [x] **Phase 2**: Root-caused & fixed `@nymproject/mix-fetch@3.1.2` gateway handshake (`wss://:9001` vs `ws://:9000` + timeout tuning), built `gatewayPicker` + CLI `--preferred-gateway` / `--preferred-ipr` / `--tls-mode` / `gateways` subcommand + web gateway picker/retry controls, captured live verified `LIVE_MIXNET` exit IP separation (`56.10.150.108` → `194.29.186.186`) & 7/7 BNB ecosystem Mixnet vs Clearnet P50/P95 benchmarks (`100%` success, `0` leaks), added static `_headers` + deployment/diagnostics/HackQuest submission docs, expanded Vitest suite (`19/19`), and ran muted Playwright smoke + screenshot refresh (2026-12-20)
+- [ ] Phase 1.5 / Phase 3: HackQuest registration (`bot:Trinity`) & `bot:Oracle` UX gate review & fixes
 - [ ] Phase 4: Static deployment, 3-min English demo video, X post & HackQuest submission via `bot:Trinity`
 
-## Phase 1 Completed Deliverables
-- **Docs**:
-  - `docs/PRD.md`: Nym 4-axis rubric mapping, threat model & honest residual risks, non-goals, 3-min English demo storyboard, <=300-char submission drafts.
-  - `docs/ROUTING_POLICY.md`: 11-flow classification matrix (`MIXNET_REQUIRED`: 9, `CLEARNET_BASELINE_AUDIT_ONLY`: 1, `BLOCKED_BY_POLICY`: 1) & 3-state Fail-Closed FSM spec.
-  - `docs/sample-audit-report.md` & `docs/sample-audit-report.json`: Live CLI-generated SHA-256 report (`4775cef92f6b3920d822b68302ab840e9d79cfd2a65315c36b93fb9941e733fb`), verified via `hopproof verify-report`.
-  - `docs/screenshots/`: `desktop-top.png`, `desktop-chaos.png`, `desktop-report.png`, `desktop-inspector.png`, `mobile-top.png`.
-- **Packages**:
-  - `packages/core` (`@hopproof/core`): `flowRegistry.ts`, `failClosedGuard.ts`, `transport.ts`, `nymAdapter.ts` (`@nymproject/mix-fetch@3.1.2`), `reportBuilder.ts`, `bnbInspector.ts`, `auditRunner.ts`, plus 13 Vitest unit tests (`npm test` exit code `0`).
-  - `packages/cli` (`@hopproof/cli`): `flows`, `audit`, and `verify-report` subcommands.
-  - `apps/web` (`@hopproof/web`): Vite + React + TypeScript audit console (Live Flow Topology & Policy Matrix, One-Click Routing Audit Runner, 4-Scenario Fail-Closed Chaos Drill Lab, Multi-Flow Latency Bar Chart + Tabbed SHA-256 Report Exporter, Zero-Wallet BNB Testnet/opBNB Live RPC Inspector).
-
-## Live Network & `@nymproject/mix-fetch` Integration Status
-- **BNB Ecosystem Public Endpoints (100% live 200 OK with CORS `*`)**:
-  - BSC Testnet (`97`, `https://data-seed-prebsc-1-s1.bnbchain.org:8545`): `eth_getBalance` P50 `295ms` / P95 `1310ms`; `eth_getLogs` P50 `339ms` / P95 `361ms`; `eth_gasPrice` P50 `300ms` / P95 `312ms`; `eth_getTransactionReceipt` P50 `329ms` / P95 `369ms`.
-  - opBNB Testnet (`5611`, `https://opbnb-testnet-rpc.bnbchain.org`): P50 `298ms` / P95 `1539ms`.
-  - BNB Greenfield Testnet LCD (`https://gnfd-testnet-fullnode-tendermint-us.bnbchain.org/greenfield/storage/params`): P50 `527ms` / P95 `2093ms`.
-  - BNB Greenfield Testnet SP Gateway (`https://gnfd-testnet-sp1.bnbchain.org/status`): P50 `391ms` / P95 `1795ms`.
-  - Echo IP Baseline (`https://api.ipify.org?format=json`): `56.10.150.108` (`1011ms`).
-- **`@nymproject/mix-fetch@3.1.2` (`@nymproject/mix-tunnel@0.3.7`) Live Probe Findings**:
-  - Pure WASM + WebWorker SDK installs cleanly with zero native C++ build; Vite cleanly lazy-splits the WASM bundle (`apps/web` initial JS is `86.56 kB` gzipped).
-  - During live Node CLI testing, `smolmix` successfully discovered Nym gateways and opened real WebSockets (`wss://node-11.privacymeow.fyi:9001/`, `wss://nym-exit.m-nemo.org:9001/`, `wss://nym-exit.usa-3.silentriver.foo:9001/`), then closed during gateway selection (`Connection closed normally`) under this network environment.
-  - Per HopProof's zero-fabrication and fail-closed guarantee, the guard reported `UNAVAILABLE_FAIL_CLOSED` / `MIXNET_UNAVAILABLE`, refused to fabricate an exit IP, and recorded **0 clearnet leaks**.
-
-## Known Limitations & Phase 2 Recommendations
-1. **Live Nym Gateway Pinning / Network Probe**: Investigate why `smolmix` WebSocket gateway handshakes closed on this host (likely proxy/TLS/gateway selection or `preferredGateway` / `preferredIpr` tuning in `SetupMixTunnelOpts`), add a CLI `--preferred-gateway` flag and Nym directory health-picker so Phase 2 captures verified `LIVE_MIXNET` exit IP + real Mixnet latency rows alongside `CLEARNET_BASELINE`.
-2. **Browser Cross-Origin Isolation / Worker Headers**: When deploying `apps/web` statically (GitHub Pages / Cloudflare Pages / Vercel), test `@nymproject/mix-fetch` WASM worker initialization in a clean browser with live gateway reachability and document any required `COOP`/`COEP` or static asset headers.
-3. **Optional Testnet Broadcast Verification**: Add an opt-in faucet-funded BSC Testnet `eth_sendRawTransaction` demo flow (gated strictly on `LIVE_MIXNET` connection) to demonstrate full end-to-end private transaction submission on chainId `97`.
+## Phase 2 Completed Deliverables
+- **Root-Cause Resolution (`docs/NYM_LIVE_DIAGNOSTICS.md`)**:
+  - Instrumented `WebSocket` + `openssl s_client` against all `156` active Nym mainnet entry gateways: `0/156` completed TLS on `wss://<hostname>:9001/` (`close(1002)` / `SSL unexpected eof while reading`), whereas `wss://ws.postman-echo.com/raw` (port `443`) succeeded (`2263 ms`) and `8/8` (`100%`) probed active Nym entry gateways on `ws://<ip|hostname>:9000/` returned valid Nym protocol v6 handshakes (`{"type":"supportedProtocol","version":6}`) in `948 ms – 1282 ms`.
+  - Cold `smolmix` tunnel registration + IPR auto-discovery across `642` v1.46+ candidates took `~17.8s` (exceeding Phase 1's `12s` timeout).
+  - Built `@hopproof/core` `gatewayPicker.ts` (probes `wss://:9001` first, automatically falls back to live `ws://:9000` in Node CLI / non-HTTPS local runtimes while maintaining 100% Sphinx onion encryption + in-tunnel DoH + smoltcp TLS 1.3; strictly fails closed on `https://` Mixed Content or unreachable gateways).
+- **Verified Live `LIVE_MIXNET` Audit Report (`docs/sample-audit-report.json` / `.md` + `apps/web/src/data/sampleAuditReport.json`)**:
+  - **SHA-256**: `dc15834ad274e6f2af49e518257f3a693a3c9b1418067d565b47b7718541c739` (`hopproof verify-report` exit code `0`)
+  - **Nym Entry Gateway**: `CRrLDzZi88zFDUg7sAyw3KYr4K3yKudEY5byLyh2NZ3x` (`ws-9000`, tunnel ready in `17,809 ms`)
+  - **Echo IP Separation (`ipSeparated: true`)**: Direct `56.10.150.108` (`825 ms`, `CLEARNET_BASELINE`) vs Nym Mixnet Exit `194.29.186.186` (`8,942 ms`, `LIVE_MIXNET`)
+  - **7/7 BNB Ecosystem Flows (`100%` success across all 14 rows, 3 samples/flow)**:
+    - `bsc-eth-get-balance`: Clearnet P50 `180ms` / P95 `1055ms` vs **Mixnet P50 `935ms` / P95 `16022ms`**
+    - `bsc-eth-get-logs`: Clearnet P50 `187ms` / P95 `1226ms` vs **Mixnet P50 `1027ms` / P95 `1362ms`**
+    - `bsc-eth-gas-price`: Clearnet P50 `181ms` / P95 `182ms` vs **Mixnet P50 `919ms` / P95 `987ms`**
+    - `bsc-eth-get-tx-receipt`: Clearnet P50 `206ms` / P95 `286ms` vs **Mixnet P50 `899ms` / P95 `1042ms`**
+    - `opbnb-eth-block-and-balance`: Clearnet P50 `194ms` / P95 `850ms` vs **Mixnet P50 `1569ms` / P95 `8136ms`**
+    - `greenfield-storage-params`: Clearnet P50 `331ms` / P95 `1499ms` vs **Mixnet P50 `1021ms` / P95 `8472ms`**
+    - `greenfield-sp-metadata`: Clearnet P50 `354ms` / P95 `1602ms` vs **Mixnet P50 `1117ms` / P95 `9642ms`**
+  - **Fail-Closed Chaos Drills**: `4/4` `FAIL_CLOSED_BLOCKED` -> `CIRCUIT_OPEN_FAIL_CLOSED`, **`0` clearnet leaks**.
+- **CLI, Web Console, Static Hosting & Submission Kit**:
+  - `@hopproof/cli`: Added `hopproof gateways`, `--preferred-gateway`, `--preferred-ipr`, `--tls-mode <auto|wss|ws>`, `--no-auto-pick-gateway`, `--request-timeout-ms`, `--debug-nym`.
+  - `apps/web`: Added collapsible Nym gateway picker, IPR pinning, TLS mode selector, live "Probe Nym gateways" & "Retry Mixnet tunnel" controls, plus `apps/web/public/_headers` (verified zero `SharedArrayBuffer` usage in `smolmix-wasm`, omitting `COEP: require-corp` so BNB RPC CORS remains 100% functional).
+  - Docs: Added `docs/NYM_LIVE_DIAGNOSTICS.md`, `docs/DEPLOYMENT.md`, `docs/HACKQUEST_SUBMISSION.md` (4 `<= 300`-char copy drafts + MIT license + 3-min English video storyboard).
+  - Tests & Verification: `19/19` Vitest tests (`npm test` exit `0`), `npm run build` (`0`), `hopproof verify-report` (`0`), muted Playwright smoke + screenshots refreshed in `docs/screenshots/`.

@@ -3,11 +3,14 @@ import {
   DirectBaselineTransport,
   FailClosedGuard,
   NymMixnetTransport,
+  pickHealthyNymGateway,
   runFullRoutingAudit,
   type AuditEvent,
   type ChaosDrillResult,
   type CircuitState,
   type FaultScenario,
+  type GatewayPickerReport,
+  type NymTlsMode,
   type RoutingAuditReport
 } from '@hopproof/core';
 import sampleReportData from './data/sampleAuditReport.json';
@@ -24,9 +27,11 @@ export function App() {
   const nymTransportRef = useRef<NymMixnetTransport | null>(null);
   const guard = useMemo(() => {
     const nym = new NymMixnetTransport({
-      connectTimeoutMs: 10_000,
-      iprAttemptTimeoutMs: 6_000,
-      iprMaxAttempts: 1
+      connectTimeoutMs: 45_000,
+      iprAttemptTimeoutMs: 25_000,
+      iprMaxAttempts: 3,
+      tlsMode: 'auto',
+      autoPickGateway: true
     });
     nymTransportRef.current = nym;
     return new FailClosedGuard({
@@ -38,9 +43,16 @@ export function App() {
   const [report, setReport] = useState<RoutingAuditReport>(INITIAL_REPORT);
   const [isLiveBrowserRun, setIsLiveBrowserRun] = useState(false);
   const [runningAudit, setRunningAudit] = useState(false);
+  const [probingGateways, setProbingGateways] = useState(false);
+  const [retryingMixnet, setRetryingMixnet] = useState(false);
   const [progressText, setProgressText] = useState('');
   const [attemptLiveNym, setAttemptLiveNym] = useState(true);
   const [samplesPerFlow, setSamplesPerFlow] = useState(2);
+  const [tlsMode, setTlsMode] = useState<NymTlsMode>('auto');
+  const [preferredGateway, setPreferredGateway] = useState('');
+  const [preferredIpr, setPreferredIpr] = useState('');
+  const [gatewayPickerReport, setGatewayPickerReport] =
+    useState<GatewayPickerReport | null>(null);
 
   const [circuitState, setCircuitState] = useState<CircuitState>('MIXNET_HEALTHY');
   const [activeFault, setActiveFault] = useState<FaultScenario | null>(null);
@@ -62,8 +74,69 @@ export function App() {
     setClearnetLeakCount(stats.clearnetLeakCount);
   }
 
+  function applyNymOptions() {
+    nymTransportRef.current?.updateOptions({
+      tlsMode,
+      preferredGateway: preferredGateway.trim() || undefined,
+      preferredIpr: preferredIpr.trim() || undefined,
+      autoPickGateway: true,
+      connectTimeoutMs: 45_000,
+      iprAttemptTimeoutMs: 25_000,
+      iprMaxAttempts: 3
+    });
+  }
+
+  async function handleProbeGateways() {
+    setProbingGateways(true);
+    setProgressText('Probing live Nym entry gateways from validator directory...');
+    try {
+      const picker = await pickHealthyNymGateway({
+        tlsMode,
+        preferredGateway: preferredGateway.trim() || undefined,
+        maxCandidates: 8,
+        probeTimeoutMs: 3500
+      });
+      setGatewayPickerReport(picker);
+      if (picker.recommended && !preferredGateway.trim()) {
+        setPreferredGateway(picker.recommended.identityKey);
+      }
+      setProgressText(picker.diagnosticNote);
+    } catch (err) {
+      setProgressText(
+        `Gateway probe failed: ${err instanceof Error ? err.message : String(err)}`
+      );
+    } finally {
+      setProbingGateways(false);
+    }
+  }
+
+  async function handleRetryMixnet() {
+    if (!nymTransportRef.current) return;
+    setRetryingMixnet(true);
+    applyNymOptions();
+    setProgressText('Reconnecting @nymproject/mix-fetch tunnel...');
+    try {
+      const status = await nymTransportRef.current.reconnect(45_000);
+      if (status.pickerReport) {
+        setGatewayPickerReport(status.pickerReport);
+      }
+      setProgressText(status.detail);
+      if (status.connected) {
+        guard.resetCircuit();
+      }
+      syncGuardState();
+    } catch (err) {
+      setProgressText(
+        `Mixnet reconnect failed: ${err instanceof Error ? err.message : String(err)}`
+      );
+    } finally {
+      setRetryingMixnet(false);
+    }
+  }
+
   async function handleRunAudit() {
     setRunningAudit(true);
+    applyNymOptions();
     setProgressText('Initializing HopProof audit pipeline...');
     try {
       const nextReport = await runFullRoutingAudit({
@@ -72,9 +145,14 @@ export function App() {
         runtime: 'browser',
         attemptLiveMixnet: attemptLiveNym,
         samplesPerFlow,
-        mixnetConnectTimeoutMs: 10_000,
+        mixnetConnectTimeoutMs: 45_000,
+        mixnetRequestTimeoutMs: 35_000,
         onProgress: (msg) => setProgressText(msg)
       });
+      const nymStatus = nymTransportRef.current?.getStatus();
+      if (nymStatus?.pickerReport) {
+        setGatewayPickerReport(nymStatus.pickerReport);
+      }
       setReport(nextReport);
       setDrills(nextReport.payload.failClosedVerification.drills);
       setIsLiveBrowserRun(true);
@@ -156,12 +234,23 @@ export function App() {
         <AuditRunnerSection
           report={report}
           running={runningAudit}
+          probingGateways={probingGateways}
+          retryingMixnet={retryingMixnet}
           progressText={progressText}
           attemptLiveNym={attemptLiveNym}
           samplesPerFlow={samplesPerFlow}
+          tlsMode={tlsMode}
+          preferredGateway={preferredGateway}
+          preferredIpr={preferredIpr}
+          gatewayPickerReport={gatewayPickerReport}
           isLiveBrowserRun={isLiveBrowserRun}
           onToggleLiveNym={setAttemptLiveNym}
           onChangeSamples={setSamplesPerFlow}
+          onChangeTlsMode={setTlsMode}
+          onChangePreferredGateway={setPreferredGateway}
+          onChangePreferredIpr={setPreferredIpr}
+          onProbeGateways={handleProbeGateways}
+          onRetryMixnet={handleRetryMixnet}
           onRunAudit={handleRunAudit}
         />
 

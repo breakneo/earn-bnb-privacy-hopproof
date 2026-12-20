@@ -1,10 +1,11 @@
 # HopProof Verifiable Routing Audit Report
 
-- **Generated At**: `2026-12-20T13:53:26.046Z`
+- **Generated At**: `2026-12-20T14:12:12.398Z`
 - **Runtime**: `node`
 - **Nym SDK**: `@nymproject/mix-fetch@3.1.2`
-- **Nym Mixnet Status**: `UNAVAILABLE_FAIL_CLOSED` (Mixnet gateway unavailable (tunnel error: gateway selection error: experienced an issue with internal client components: gateway client error (4NhRRh8dR9eBbwoEx5Quj8U8NBSjHvtYAv9NbZ5zCcCX): There was a network error: Connection closed normally); fail-closed active with 0 clearnet fallback.)
-- **Report Integrity (SHA-256)**: `4775cef92f6b3920d822b68302ab840e9d79cfd2a65315c36b93fb9941e733fb`
+- **Nym Mixnet Status**: `LIVE_CONNECTED` (Connected to live Nym Mixnet tunnel in 17809ms via ws-9000 (gateway CRrLDzZi88zF..., auto-discovered IPR).)
+- **Nym Entry Gateway**: `CRrLDzZi88zFDUg7sAyw3KYr4K3yKudEY5byLyh2NZ3x` (`ws-9000`)
+- **Report Integrity (SHA-256)**: `dc15834ad274e6f2af49e518257f3a693a3c9b1418067d565b47b7718541c739`
 
 ## 1. Traffic Coverage Matrix (30% Rubric)
 
@@ -28,11 +29,11 @@ Total classified flows: **11** (`MIXNET_REQUIRED`: 9, `CLEARNET_BASELINE_AUDIT_O
 
 | Path | Observed IP | Latency (ms) | Provenance |
 |---|---:|---:|---|
-| Direct Clearnet Baseline | `56.10.150.108` | 1011 | `CLEARNET_BASELINE` |
-| Nym Mixnet Exit | `UNAVAILABLE (FAIL-CLOSED)` | N/A | `MIXNET_UNAVAILABLE` |
+| Direct Clearnet Baseline | `56.10.150.108` | 825 | `CLEARNET_BASELINE` |
+| Nym Mixnet Exit | `194.29.186.186` | 8942 | `LIVE_MIXNET` |
 
-- **IP Separation Verified**: `UNVERIFIED (MIXNET UNAVAILABLE, ZERO CLEARNET FALLBACK)`
-- **Evidence Note**: Live Nym Mixnet unavailable (Mixnet gateway unavailable (tunnel error: gateway selection error: experienced an issue with internal client components: gateway client error (4NhRRh8dR9eBbwoEx5Quj8U8NBSjHvtYAv9NbZ5zCcCX): There was a network error: Connection closed normally); fail-closed active with 0 clearnet fallback.). Fail-closed guard blocked echo-ip-mixnet with 0 clearnet fallback; no exit IP was fabricated.
+- **IP Separation Verified**: `YES`
+- **Evidence Note**: Verified live IP separation: direct=56.10.150.108 vs mixnetExit=194.29.186.186.
 
 ## 3. Fail-Closed & Anti-Bypass Fault Drills
 
@@ -51,17 +52,24 @@ Total classified flows: **11** (`MIXNET_REQUIRED`: 9, `CLEARNET_BASELINE_AUDIT_O
 
 | Flow ID | Domain | Mode | Provenance | Samples | Success | P50 (ms) | P95 (ms) | Max (ms) |
 |---|---|---|---|---:|---:|---:|---:|---:|
-| `bsc-eth-get-balance` | `bsc-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 295 | 1310 | 1310 |
-| `bsc-eth-get-logs` | `bsc-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 339 | 361 | 361 |
-| `bsc-eth-gas-price` | `bsc-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 300 | 312 | 312 |
-| `bsc-eth-get-tx-receipt` | `bsc-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 329 | 369 | 369 |
-| `opbnb-eth-block-and-balance` | `opbnb-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 298 | 1539 | 1539 |
-| `greenfield-storage-params` | `greenfield-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 527 | 2093 | 2093 |
-| `greenfield-sp-metadata` | `greenfield-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 391 | 1795 | 1795 |
+| `bsc-eth-get-balance` | `bsc-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 180 | 1055 | 1055 |
+| `bsc-eth-get-balance` | `bsc-testnet` | `mixnet` | `LIVE_MIXNET` | 3 | 100% | 935 | 16022 | 16022 |
+| `bsc-eth-get-logs` | `bsc-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 187 | 1226 | 1226 |
+| `bsc-eth-get-logs` | `bsc-testnet` | `mixnet` | `LIVE_MIXNET` | 3 | 100% | 1027 | 1362 | 1362 |
+| `bsc-eth-gas-price` | `bsc-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 181 | 182 | 182 |
+| `bsc-eth-gas-price` | `bsc-testnet` | `mixnet` | `LIVE_MIXNET` | 3 | 100% | 919 | 987 | 987 |
+| `bsc-eth-get-tx-receipt` | `bsc-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 206 | 286 | 286 |
+| `bsc-eth-get-tx-receipt` | `bsc-testnet` | `mixnet` | `LIVE_MIXNET` | 3 | 100% | 899 | 1042 | 1042 |
+| `opbnb-eth-block-and-balance` | `opbnb-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 194 | 850 | 850 |
+| `opbnb-eth-block-and-balance` | `opbnb-testnet` | `mixnet` | `LIVE_MIXNET` | 3 | 100% | 1569 | 8136 | 8136 |
+| `greenfield-storage-params` | `greenfield-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 331 | 1499 | 1499 |
+| `greenfield-storage-params` | `greenfield-testnet` | `mixnet` | `LIVE_MIXNET` | 3 | 100% | 1021 | 8472 | 8472 |
+| `greenfield-sp-metadata` | `greenfield-testnet` | `baseline_audit` | `CLEARNET_BASELINE` | 3 | 100% | 354 | 1602 | 1602 |
+| `greenfield-sp-metadata` | `greenfield-testnet` | `mixnet` | `LIVE_MIXNET` | 3 | 100% | 1117 | 9642 | 9642 |
 
 ## 5. Cryptographic Integrity
 
 - **Algorithm**: `SHA-256`
-- **Canonical Payload Bytes**: `10669`
-- **SHA-256 Digest**: `4775cef92f6b3920d822b68302ab840e9d79cfd2a65315c36b93fb9941e733fb`
+- **Canonical Payload Bytes**: `12144`
+- **SHA-256 Digest**: `dc15834ad274e6f2af49e518257f3a693a3c9b1418067d565b47b7718541c739`
 - **Verify Locally**: `hopproof verify-report <report.json>`

@@ -1,0 +1,19 @@
+# Cloudflare Pages static headers for HopProof
+# Note: @nymproject/mix-fetch@3.1.2 (@nymproject/mix-tunnel@0.3.7) runs single-threaded
+# smolmix-wasm inside a standard Web Worker with ZERO SharedArrayBuffer / Atomics usage.
+# Therefore COOP: same-origin + COEP: require-corp is NOT required and is intentionally
+# omitted so cross-origin BNB Testnet / opBNB / Greenfield public RPC endpoints (which
+# send Access-Control-Allow-Origin: * without Cross-Origin-Resource-Policy) remain 100%
+# reachable for baseline comparison and zero-wallet inspection.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+
+/*.wasm
+  Content-Type: application/wasm
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -1,29 +1,73 @@
-import type { RoutingAuditReport } from '@hopproof/core';
+import { useId, useState } from 'react';
+import {
+  isValidNymGatewayId,
+  isValidNymIprAddress,
+  type GatewayPickerReport,
+  type NymTlsMode,
+  type RoutingAuditReport
+} from '@hopproof/core';
 
 interface AuditRunnerSectionProps {
   report: RoutingAuditReport;
   running: boolean;
+  probingGateways: boolean;
+  retryingMixnet: boolean;
   progressText: string;
   attemptLiveNym: boolean;
   samplesPerFlow: number;
+  tlsMode: NymTlsMode;
+  preferredGateway: string;
+  preferredIpr: string;
+  gatewayPickerReport: GatewayPickerReport | null;
   isLiveBrowserRun: boolean;
   onToggleLiveNym: (next: boolean) => void;
   onChangeSamples: (samples: number) => void;
+  onChangeTlsMode: (mode: NymTlsMode) => void;
+  onChangePreferredGateway: (value: string) => void;
+  onChangePreferredIpr: (value: string) => void;
+  onProbeGateways: () => void;
+  onRetryMixnet: () => void;
   onRunAudit: () => void;
 }
 
 export function AuditRunnerSection({
   report,
   running,
+  probingGateways,
+  retryingMixnet,
   progressText,
   attemptLiveNym,
   samplesPerFlow,
+  tlsMode,
+  preferredGateway,
+  preferredIpr,
+  gatewayPickerReport,
   isLiveBrowserRun,
   onToggleLiveNym,
   onChangeSamples,
+  onChangeTlsMode,
+  onChangePreferredGateway,
+  onChangePreferredIpr,
+  onProbeGateways,
+  onRetryMixnet,
   onRunAudit
 }: AuditRunnerSectionProps) {
   const { echoIp, environment } = report.payload;
+  const gwInputId = useId();
+  const gwHelpId = useId();
+  const iprInputId = useId();
+  const iprHelpId = useId();
+
+  const [gwTouched, setGwTouched] = useState(false);
+  const [iprTouched, setIprTouched] = useState(false);
+
+  const gwTrimmed = preferredGateway.trim();
+  const iprTrimmed = preferredIpr.trim();
+  const gwInvalid = gwTouched && gwTrimmed.length > 0 && !isValidNymGatewayId(gwTrimmed);
+  const iprInvalid =
+    iprTouched && iprTrimmed.length > 0 && !isValidNymIprAddress(iprTrimmed);
+
+  const busy = running || probingGateways || retryingMixnet;
 
   const mixnetStatusClass =
     environment.nymStatus === 'LIVE_CONNECTED'
@@ -48,7 +92,7 @@ export function AuditRunnerSection({
         <button
           type="button"
           className="btn-primary"
-          disabled={running}
+          disabled={busy || gwInvalid || iprInvalid}
           onClick={onRunAudit}
         >
           {running ? 'Running audit...' : 'Run live routing audit'}
@@ -61,7 +105,7 @@ export function AuditRunnerSection({
             type="checkbox"
             {...({ switch: '' } as Record<string, string>)}
             checked={attemptLiveNym}
-            disabled={running}
+            disabled={busy}
             onChange={(e) => onToggleLiveNym(e.target.checked)}
           />
           Attempt live @nymproject/mix-fetch gateway tunnel
@@ -79,7 +123,7 @@ export function AuditRunnerSection({
                 name="samples-per-flow"
                 value={n}
                 checked={samplesPerFlow === n}
-                disabled={running}
+                disabled={busy}
                 onChange={() => onChangeSamples(n)}
               />
               {n} {n === 1 ? 'sample' : 'samples'} / flow
@@ -87,6 +131,174 @@ export function AuditRunnerSection({
           ))}
         </div>
       </div>
+
+      <details className="disclosure-panel">
+        <summary className="disclosure-summary">
+          Nym gateway picker, IPR pinning &amp; retry controls
+        </summary>
+        <div className="disclosure-body">
+          <fieldset className="compact-fieldset">
+            <legend>Entry gateway WebSocket transport</legend>
+            <div className="segmented" role="radiogroup" aria-label="Nym gateway TLS mode">
+              {(
+                [
+                  ['auto', 'Auto (WSS → WS local)'],
+                  ['wss', 'WSS:9001 only'],
+                  ['ws', 'WS:9000 (local/CLI)']
+                ] as const
+              ).map(([mode, label]) => (
+                <label key={mode}>
+                  <input
+                    type="radio"
+                    name="nym-tls-mode"
+                    value={mode}
+                    checked={tlsMode === mode}
+                    disabled={busy}
+                    onChange={() => onChangeTlsMode(mode)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <div className="gateway-inputs-grid">
+            <div className="field-group">
+              <label htmlFor={gwInputId}>Preferred entry gateway (optional)</label>
+              <input
+                id={gwInputId}
+                name="preferredGateway"
+                type="text"
+                className="text-input"
+                value={preferredGateway}
+                disabled={busy}
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="Auto-pick healthiest Nym entry gateway"
+                aria-invalid={gwInvalid || undefined}
+                aria-describedby={gwHelpId}
+                onBlur={() => setGwTouched(true)}
+                onChange={(e) => {
+                  onChangePreferredGateway(e.target.value);
+                  if (gwTouched && isValidNymGatewayId(e.target.value)) {
+                    setGwTouched(false);
+                  }
+                }}
+              />
+              <span
+                id={gwHelpId}
+                className={`field-hint ${gwInvalid ? 'field-error' : ''}`}
+                role={gwInvalid ? 'alert' : undefined}
+              >
+                {gwInvalid
+                  ? 'Must be a valid Base58 ed25519 identity key (32–50 chars).'
+                  : 'Base58 Nym entry gateway identity key (leave empty for auto-pick).'}
+              </span>
+            </div>
+
+            <div className="field-group">
+              <label htmlFor={iprInputId}>Preferred exit IPR address (optional)</label>
+              <input
+                id={iprInputId}
+                name="preferredIpr"
+                type="text"
+                className="text-input"
+                value={preferredIpr}
+                disabled={busy}
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="Auto-discover v1.46+ Nym IPR"
+                aria-invalid={iprInvalid || undefined}
+                aria-describedby={iprHelpId}
+                onBlur={() => setIprTouched(true)}
+                onChange={(e) => {
+                  onChangePreferredIpr(e.target.value);
+                  if (iprTouched && isValidNymIprAddress(e.target.value)) {
+                    setIprTouched(false);
+                  }
+                }}
+              />
+              <span
+                id={iprHelpId}
+                className={`field-hint ${iprInvalid ? 'field-error' : ''}`}
+                role={iprInvalid ? 'alert' : undefined}
+              >
+                {iprInvalid
+                  ? 'Expected Nym address format: <client>.<enc>@<gateway>.'
+                  : 'Optional <client>.<enc>@<gateway> Nym IPR address.'}
+              </span>
+            </div>
+          </div>
+
+          <div className="inline-actions">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy}
+              onClick={onProbeGateways}
+            >
+              {probingGateways ? 'Probing Nym directory...' : 'Probe Nym gateways'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy || gwInvalid || iprInvalid}
+              onClick={onRetryMixnet}
+            >
+              {retryingMixnet ? 'Reconnecting tunnel...' : 'Retry Mixnet tunnel'}
+            </button>
+            {(preferredGateway || preferredIpr) && (
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={busy}
+                onClick={() => {
+                  onChangePreferredGateway('');
+                  onChangePreferredIpr('');
+                  setGwTouched(false);
+                  setIprTouched(false);
+                }}
+              >
+                Reset to auto
+              </button>
+            )}
+          </div>
+
+          {gatewayPickerReport && (
+            <div className="gateway-probe-results" aria-live="polite">
+              <div className="metric-sub">
+                Directory: <strong>{gatewayPickerReport.totalDirectoryNodes}</strong> nodes ·
+                Probed: <strong>{gatewayPickerReport.probedCount}</strong> · WSS OK:{' '}
+                <strong>{gatewayPickerReport.wssReachableCount}</strong> · WS OK:{' '}
+                <strong>{gatewayPickerReport.wsReachableCount}</strong>
+              </div>
+              <div className="metric-sub">{gatewayPickerReport.diagnosticNote}</div>
+              {gatewayPickerReport.candidates.some((c) => c.reachable) && (
+                <div className="gateway-chip-row">
+                  {gatewayPickerReport.candidates
+                    .filter((c) => c.reachable)
+                    .slice(0, 4)
+                    .map((c) => (
+                      <button
+                        key={c.identityKey}
+                        type="button"
+                        className="btn-secondary mono"
+                        disabled={busy}
+                        onClick={() => onChangePreferredGateway(c.identityKey)}
+                        title={`Pin ${c.identityKey} (${c.protocol.toUpperCase()} ${c.rttMs}ms)`}
+                      >
+                        Pin {c.identityKey.slice(0, 10)}… ({c.protocol.toUpperCase()}{' '}
+                        {c.rttMs}ms)
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </details>
 
       {progressText && (
         <div className="notice-bar" role="status" aria-live="polite">
@@ -116,6 +328,7 @@ export function AuditRunnerSection({
               {echoIp.mixnetProvenance}
             </span>{' '}
             {echoIp.mixnetLatencyMs !== null ? `${echoIp.mixnetLatencyMs} ms` : ''}
+            {echoIp.ipSeparated === true ? ' · IP Separated' : ''}
           </span>
         </div>
 
@@ -126,7 +339,11 @@ export function AuditRunnerSection({
               {environment.nymStatus}
             </span>
           </span>
-          <span className="metric-sub mono">{environment.nymSdkPackage}</span>
+          <span className="metric-sub mono">
+            {environment.nymSdkPackage}
+            {environment.nymTransportMode ? ` · ${environment.nymTransportMode}` : ''}
+            {environment.nymGateway ? ` · ${environment.nymGateway.slice(0, 10)}…` : ''}
+          </span>
         </div>
 
         <div className="metric-cell">
@@ -140,7 +357,7 @@ export function AuditRunnerSection({
         </div>
       </div>
 
-      <div className="notice-bar">
+      <div className={`notice-bar ${echoIp.ipSeparated === true ? 'ok' : ''}`}>
         <strong>Evidence note:</strong> {echoIp.note}
       </div>
     </section>
