@@ -22,6 +22,7 @@ export interface RunAuditOptions {
   attemptLiveMixnet: boolean;
   samplesPerFlow?: number;
   mixnetConnectTimeoutMs?: number;
+  mixnetRequestTimeoutMs?: number;
   onProgress?: (message: string) => void;
 }
 
@@ -41,7 +42,8 @@ export async function runFullRoutingAudit(
     runtime,
     attemptLiveMixnet,
     samplesPerFlow = 2,
-    mixnetConnectTimeoutMs = 12_000,
+    mixnetConnectTimeoutMs = 45_000,
+    mixnetRequestTimeoutMs = 35_000,
     onProgress
   } = options;
 
@@ -82,7 +84,7 @@ export async function runFullRoutingAudit(
       flowId: 'echo-ip-mixnet',
       mode: 'mixnet',
       observedDirectIp: directIp ?? undefined,
-      timeoutMs: mixnetConnectTimeoutMs
+      timeoutMs: mixnetRequestTimeoutMs
     });
 
     if (mixEcho.allowed && mixEcho.response?.ok) {
@@ -154,7 +156,7 @@ export async function runFullRoutingAudit(
         const res = await guard.execute({
           flowId: flow.id,
           mode: 'mixnet',
-          timeoutMs: 20_000
+          timeoutMs: mixnetRequestTimeoutMs
         });
         mixSamples.push({
           flowId: flow.id,
@@ -197,7 +199,12 @@ export async function runFullRoutingAudit(
       runtime,
       nymSdkPackage: nymStatus.sdkPackage,
       nymStatus: nymStatus.status,
-      nymDetail: nymStatus.detail
+      nymDetail: nymStatus.detail,
+      ...(nymStatus.selectedGateway ? { nymGateway: nymStatus.selectedGateway } : {}),
+      ...(nymStatus.selectedIpr ? { nymIpr: nymStatus.selectedIpr } : {}),
+      ...(nymStatus.transportMode && nymStatus.transportMode !== 'none'
+        ? { nymTransportMode: nymStatus.transportMode }
+        : {})
     },
     trafficCoverage: {
       totalFlows: FLOW_REGISTRY.length,

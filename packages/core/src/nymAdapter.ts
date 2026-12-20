@@ -1,3 +1,12 @@
+import {
+  isPlainWsAllowedInRuntime,
+  isValidNymGatewayId,
+  isValidNymIprAddress,
+  pickHealthyNymGateway,
+  type GatewayPickerReport,
+  type NymGatewayTransportMode,
+  type NymTlsMode
+} from './gatewayPicker.js';
 import type {
   EvidenceProvenance,
   HopProofTransport,
@@ -10,6 +19,10 @@ export interface NymTunnelOptions {
   iprAttemptTimeoutMs?: number;
   iprMaxAttempts?: number;
   preferredGateway?: string;
+  preferredIpr?: string;
+  tlsMode?: NymTlsMode;
+  autoPickGateway?: boolean;
+  debug?: boolean;
 }
 
 export interface NymProbeStatus {
@@ -18,6 +31,10 @@ export interface NymProbeStatus {
   status: 'LIVE_CONNECTED' | 'UNAVAILABLE_FAIL_CLOSED' | 'NOT_ATTEMPTED';
   detail: string;
   elapsedMs: number;
+  selectedGateway?: string;
+  selectedIpr?: string;
+  transportMode?: NymGatewayTransportMode;
+  pickerReport?: GatewayPickerReport;
 }
 
 type MixFetchModule = typeof import('@nymproject/mix-fetch');
@@ -33,15 +50,27 @@ export class NymMixnetTransport implements HopProofTransport {
 
   private mod: MixFetchModule | null = null;
   private connected = false;
+  private options: NymTunnelOptions;
   private lastStatus: NymProbeStatus = {
     sdkPackage: '@nymproject/mix-fetch@3.1.2',
     connected: false,
     status: 'NOT_ATTEMPTED',
     detail: 'Mixnet tunnel has not been initialized yet.',
-    elapsedMs: 0
+    elapsedMs: 0,
+    transportMode: 'none'
   };
 
-  constructor(private readonly options: NymTunnelOptions = {}) {}
+  constructor(options: NymTunnelOptions = {}) {
+    this.options = { ...options };
+  }
+
+  getOptions(): NymTunnelOptions {
+    return { ...this.options };
+  }
+
+  updateOptions(next: Partial<NymTunnelOptions>): void {
+    this.options = { ...this.options, ...next };
+  }
 
   getStatus(): NymProbeStatus {
     return { ...this.lastStatus };
@@ -52,8 +81,91 @@ export class NymMixnetTransport implements HopProofTransport {
       return this.getStatus();
     }
 
-    const effectiveTimeout = timeoutMs ?? this.options.connectTimeoutMs ?? 15_000;
+    const effectiveTimeout = timeoutMs ?? this.options.connectTimeoutMs ?? 45_000;
     const t0 = performance.now();
+
+    const userPreferredGateway = this.options.preferredGateway?.trim() || undefined;
+    const userPreferredIpr = this.options.preferredIpr?.trim() || undefined;
+    const tlsMode: NymTlsMode = this.options.tlsMode ?? 'auto';
+    const autoPickGateway = this.options.autoPickGateway ?? true;
+
+    // Validate explicit user-provided gateway / IPR identifiers before touching network
+    if (userPreferredGateway && !isValidNymGatewayId(userPreferredGateway)) {
+      this.connected = false;
+      this.lastStatus = {
+        sdkPackage: '@nymproject/mix-fetch@3.1.2',
+        connected: false,
+        status: 'UNAVAILABLE_FAIL_CLOSED',
+        detail: `Invalid preferredGateway "${userPreferredGateway}": expected Base58 ed25519 identity key (32–50 chars).`,
+        elapsedMs: Math.round(performance.now() - t0),
+        transportMode: 'none'
+      };
+      return this.getStatus();
+    }
+
+    if (userPreferredIpr && !isValidNymIprAddress(userPreferredIpr)) {
+      this.connected = false;
+      this.lastStatus = {
+        sdkPackage: '@nymproject/mix-fetch@3.1.2',
+        connected: false,
+        status: 'UNAVAILABLE_FAIL_CLOSED',
+        detail: `Invalid preferredIpr "${userPreferredIpr}": expected <id>.<enc>@<gateway> Nym address.`,
+        elapsedMs: Math.round(performance.now() - t0),
+        transportMode: 'none'
+      };
+      return this.getStatus();
+    }
+
+    if (tlsMode === 'ws' && !isPlainWsAllowedInRuntime()) {
+      this.connected = false;
+      this.lastStatus = {
+        sdkPackage: '@nymproject/mix-fetch@3.1.2',
+        connected: false,
+        status: 'UNAVAILABLE_FAIL_CLOSED',
+        detail:
+          'Plain WS (port 9000) is blocked by browser Mixed Content policy on HTTPS origins; use WSS or run from CLI / http://localhost.',
+        elapsedMs: Math.round(performance.now() - t0),
+        transportMode: 'none'
+      };
+      return this.getStatus();
+    }
+
+    let selectedGateway = userPreferredGateway;
+    let forceTls = tlsMode !== 'ws';
+    let transportMode: NymGatewayTransportMode = forceTls ? 'wss-9001' : 'ws-9000';
+    let pickerReport: GatewayPickerReport | undefined;
+
+    if (autoPickGateway) {
+      pickerReport = await pickHealthyNymGateway({
+        tlsMode,
+        preferredGateway: userPreferredGateway,
+        maxCandidates: 8,
+        probeTimeoutMs: Math.min(4000, Math.floor(effectiveTimeout / 4))
+      });
+
+      if (pickerReport.recommended) {
+        if (!selectedGateway) {
+          selectedGateway = pickerReport.recommended.identityKey;
+        }
+        forceTls = pickerReport.recommended.protocol === 'wss';
+        transportMode = pickerReport.recommendedTransportMode;
+      } else if (tlsMode === 'auto' || tlsMode === 'wss') {
+        const elapsedMs = Math.round(performance.now() - t0);
+        this.connected = false;
+        this.lastStatus = {
+          sdkPackage: '@nymproject/mix-fetch@3.1.2',
+          connected: false,
+          status: 'UNAVAILABLE_FAIL_CLOSED',
+          detail: pickerReport.diagnosticNote,
+          elapsedMs,
+          selectedGateway,
+          selectedIpr: userPreferredIpr,
+          transportMode: 'none',
+          pickerReport
+        };
+        return this.getStatus();
+      }
+    }
 
     try {
       const mod = await import('@nymproject/mix-fetch');
@@ -63,9 +175,12 @@ export class NymMixnetTransport implements HopProofTransport {
         mod.setupMixTunnel({
           connectTimeoutMs: effectiveTimeout,
           iprAttemptTimeoutMs:
-            this.options.iprAttemptTimeoutMs ?? Math.min(8_000, effectiveTimeout),
-          iprMaxAttempts: this.options.iprMaxAttempts ?? 2,
-          preferredGateway: this.options.preferredGateway
+            this.options.iprAttemptTimeoutMs ?? Math.min(25_000, effectiveTimeout),
+          iprMaxAttempts: this.options.iprMaxAttempts ?? 3,
+          preferredGateway: selectedGateway,
+          preferredIpr: userPreferredIpr,
+          forceTls,
+          debug: this.options.debug ?? false
         }),
         new Promise<never>((_, reject) => {
           setTimeout(
@@ -75,7 +190,7 @@ export class NymMixnetTransport implements HopProofTransport {
                   `Nym mix-tunnel setup timed out after ${effectiveTimeout}ms`
                 )
               ),
-            effectiveTimeout + 1000
+            effectiveTimeout + 2000
           );
         })
       ]);
@@ -85,12 +200,22 @@ export class NymMixnetTransport implements HopProofTransport {
 
       if (state.state === 'ready') {
         this.connected = true;
+        const gwLabel = selectedGateway
+          ? `gateway ${selectedGateway.slice(0, 12)}...`
+          : 'auto-selected gateway';
+        const iprLabel = userPreferredIpr
+          ? `, IPR ${userPreferredIpr.slice(0, 12)}...`
+          : ', auto-discovered IPR';
         this.lastStatus = {
           sdkPackage: '@nymproject/mix-fetch@3.1.2',
           connected: true,
           status: 'LIVE_CONNECTED',
-          detail: `Connected to live Nym Mixnet tunnel in ${elapsedMs}ms.`,
-          elapsedMs
+          detail: `Connected to live Nym Mixnet tunnel in ${elapsedMs}ms via ${transportMode} (${gwLabel}${iprLabel}).`,
+          elapsedMs,
+          selectedGateway,
+          selectedIpr: userPreferredIpr,
+          transportMode,
+          pickerReport
         };
       } else {
         this.connected = false;
@@ -99,7 +224,11 @@ export class NymMixnetTransport implements HopProofTransport {
           connected: false,
           status: 'UNAVAILABLE_FAIL_CLOSED',
           detail: `Tunnel state is "${state.state}" (not ready); fail-closed active.`,
-          elapsedMs
+          elapsedMs,
+          selectedGateway,
+          selectedIpr: userPreferredIpr,
+          transportMode: 'none',
+          pickerReport
         };
       }
       return this.getStatus();
@@ -112,10 +241,19 @@ export class NymMixnetTransport implements HopProofTransport {
         connected: false,
         status: 'UNAVAILABLE_FAIL_CLOSED',
         detail: `Mixnet gateway unavailable (${message}); fail-closed active with 0 clearnet fallback.`,
-        elapsedMs
+        elapsedMs,
+        selectedGateway,
+        selectedIpr: userPreferredIpr,
+        transportMode: 'none',
+        pickerReport
       };
       return this.getStatus();
     }
+  }
+
+  async reconnect(timeoutMs?: number): Promise<NymProbeStatus> {
+    await this.disconnect();
+    return this.connect(timeoutMs);
   }
 
   async disconnect(): Promise<void> {
@@ -152,7 +290,7 @@ export class NymMixnetTransport implements HopProofTransport {
         method: req.method,
         headers: req.headers,
         body: req.body,
-        signal: AbortSignal.timeout(req.timeoutMs ?? 20_000)
+        signal: AbortSignal.timeout(req.timeoutMs ?? 35_000)
       });
       const bodyText = await res.text();
       return {
@@ -161,7 +299,9 @@ export class NymMixnetTransport implements HopProofTransport {
         bodyText,
         latencyMs: Math.round(performance.now() - t0),
         provenance: 'LIVE_MIXNET',
-        gatewayInfo: 'nym-mixnet-smolmix',
+        gatewayInfo: this.lastStatus.selectedGateway
+          ? `nym-smolmix:${this.lastStatus.transportMode}:${this.lastStatus.selectedGateway.slice(0, 10)}`
+          : 'nym-mixnet-smolmix',
         error: res.ok ? undefined : `Mixnet HTTP ${res.status}`
       };
     } catch (err) {

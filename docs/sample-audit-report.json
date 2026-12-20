@@ -2,12 +2,14 @@
   "payload": {
     "schemaVersion": "1.0.0",
     "tool": "HopProof",
-    "generatedAt": "2026-12-20T13:53:26.046Z",
+    "generatedAt": "2026-12-20T14:12:12.398Z",
     "environment": {
       "runtime": "node",
       "nymSdkPackage": "@nymproject/mix-fetch@3.1.2",
-      "nymStatus": "UNAVAILABLE_FAIL_CLOSED",
-      "nymDetail": "Mixnet gateway unavailable (tunnel error: gateway selection error: experienced an issue with internal client components: gateway client error (4NhRRh8dR9eBbwoEx5Quj8U8NBSjHvtYAv9NbZ5zCcCX): There was a network error: Connection closed normally); fail-closed active with 0 clearnet fallback."
+      "nymStatus": "LIVE_CONNECTED",
+      "nymDetail": "Connected to live Nym Mixnet tunnel in 17809ms via ws-9000 (gateway CRrLDzZi88zF..., auto-discovered IPR).",
+      "nymGateway": "CRrLDzZi88zFDUg7sAyw3KYr4K3yKudEY5byLyh2NZ3x",
+      "nymTransportMode": "ws-9000"
     },
     "trafficCoverage": {
       "totalFlows": 11,
@@ -174,13 +176,13 @@
     },
     "echoIp": {
       "directIp": "56.10.150.108",
-      "directLatencyMs": 1011,
+      "directLatencyMs": 825,
       "directProvenance": "CLEARNET_BASELINE",
-      "mixnetExitIp": null,
-      "mixnetLatencyMs": null,
-      "mixnetProvenance": "MIXNET_UNAVAILABLE",
-      "ipSeparated": null,
-      "note": "Live Nym Mixnet unavailable (Mixnet gateway unavailable (tunnel error: gateway selection error: experienced an issue with internal client components: gateway client error (4NhRRh8dR9eBbwoEx5Quj8U8NBSjHvtYAv9NbZ5zCcCX): There was a network error: Connection closed normally); fail-closed active with 0 clearnet fallback.). Fail-closed guard blocked echo-ip-mixnet with 0 clearnet fallback; no exit IP was fabricated."
+      "mixnetExitIp": "194.29.186.186",
+      "mixnetLatencyMs": 8942,
+      "mixnetProvenance": "LIVE_MIXNET",
+      "ipSeparated": true,
+      "note": "Verified live IP separation: direct=56.10.150.108 vs mixnetExit=194.29.186.186."
     },
     "failClosedVerification": {
       "totalDrills": 4,
@@ -197,7 +199,7 @@
           "clearnetLeaks": 0,
           "reason": "Fault \"gateway_down\" intercepted by FailClosedGuard; blocked without clearnet fallback (state=CIRCUIT_OPEN_FAIL_CLOSED).",
           "provenance": "SIMULATED_FAULT_DRILL",
-          "timestamp": "2026-12-20T13:53:26.046Z"
+          "timestamp": "2026-12-20T14:12:12.398Z"
         },
         {
           "scenario": "timeout",
@@ -209,7 +211,7 @@
           "clearnetLeaks": 0,
           "reason": "Fault \"timeout\" intercepted by FailClosedGuard; blocked without clearnet fallback (state=CIRCUIT_OPEN_FAIL_CLOSED).",
           "provenance": "SIMULATED_FAULT_DRILL",
-          "timestamp": "2026-12-20T13:53:26.046Z"
+          "timestamp": "2026-12-20T14:12:12.398Z"
         },
         {
           "scenario": "dns_leak_attempt",
@@ -221,7 +223,7 @@
           "clearnetLeaks": 0,
           "reason": "Fault \"dns_leak_attempt\" intercepted by FailClosedGuard; blocked without clearnet fallback (state=CIRCUIT_OPEN_FAIL_CLOSED).",
           "provenance": "SIMULATED_FAULT_DRILL",
-          "timestamp": "2026-12-20T13:53:26.046Z"
+          "timestamp": "2026-12-20T14:12:12.398Z"
         },
         {
           "scenario": "invalid_exit_ip",
@@ -233,7 +235,7 @@
           "clearnetLeaks": 0,
           "reason": "Fault \"invalid_exit_ip\" intercepted by FailClosedGuard; blocked without clearnet fallback (state=CIRCUIT_OPEN_FAIL_CLOSED).",
           "provenance": "SIMULATED_FAULT_DRILL",
-          "timestamp": "2026-12-20T13:53:26.046Z"
+          "timestamp": "2026-12-20T14:12:12.398Z"
         }
       ]
     },
@@ -248,10 +250,25 @@
         "sampleCount": 3,
         "successCount": 3,
         "successRate": 100,
-        "minMs": 294,
-        "p50Ms": 295,
-        "p95Ms": 1310,
-        "maxMs": 1310
+        "minMs": 176,
+        "p50Ms": 180,
+        "p95Ms": 1055,
+        "maxMs": 1055
+      },
+      {
+        "flowId": "bsc-eth-get-balance",
+        "label": "BSC Testnet eth_getBalance",
+        "domain": "bsc-testnet",
+        "policy": "MIXNET_REQUIRED",
+        "mode": "mixnet",
+        "provenance": "LIVE_MIXNET",
+        "sampleCount": 3,
+        "successCount": 3,
+        "successRate": 100,
+        "minMs": 831,
+        "p50Ms": 935,
+        "p95Ms": 16022,
+        "maxMs": 16022
       },
       {
         "flowId": "bsc-eth-get-logs",
@@ -263,10 +280,25 @@
         "sampleCount": 3,
         "successCount": 3,
         "successRate": 100,
-        "minMs": 201,
-        "p50Ms": 339,
-        "p95Ms": 361,
-        "maxMs": 361
+        "minMs": 174,
+        "p50Ms": 187,
+        "p95Ms": 1226,
+        "maxMs": 1226
+      },
+      {
+        "flowId": "bsc-eth-get-logs",
+        "label": "BSC Testnet eth_getLogs",
+        "domain": "bsc-testnet",
+        "policy": "MIXNET_REQUIRED",
+        "mode": "mixnet",
+        "provenance": "LIVE_MIXNET",
+        "sampleCount": 3,
+        "successCount": 3,
+        "successRate": 100,
+        "minMs": 737,
+        "p50Ms": 1027,
+        "p95Ms": 1362,
+        "maxMs": 1362
       },
       {
         "flowId": "bsc-eth-gas-price",
@@ -278,10 +310,25 @@
         "sampleCount": 3,
         "successCount": 3,
         "successRate": 100,
-        "minMs": 288,
-        "p50Ms": 300,
-        "p95Ms": 312,
-        "maxMs": 312
+        "minMs": 172,
+        "p50Ms": 181,
+        "p95Ms": 182,
+        "maxMs": 182
+      },
+      {
+        "flowId": "bsc-eth-gas-price",
+        "label": "BSC Testnet eth_gasPrice",
+        "domain": "bsc-testnet",
+        "policy": "MIXNET_REQUIRED",
+        "mode": "mixnet",
+        "provenance": "LIVE_MIXNET",
+        "sampleCount": 3,
+        "successCount": 3,
+        "successRate": 100,
+        "minMs": 759,
+        "p50Ms": 919,
+        "p95Ms": 987,
+        "maxMs": 987
       },
       {
         "flowId": "bsc-eth-get-tx-receipt",
@@ -293,10 +340,25 @@
         "sampleCount": 3,
         "successCount": 3,
         "successRate": 100,
-        "minMs": 305,
-        "p50Ms": 329,
-        "p95Ms": 369,
-        "maxMs": 369
+        "minMs": 174,
+        "p50Ms": 206,
+        "p95Ms": 286,
+        "maxMs": 286
+      },
+      {
+        "flowId": "bsc-eth-get-tx-receipt",
+        "label": "BSC Testnet eth_getTransactionReceipt",
+        "domain": "bsc-testnet",
+        "policy": "MIXNET_REQUIRED",
+        "mode": "mixnet",
+        "provenance": "LIVE_MIXNET",
+        "sampleCount": 3,
+        "successCount": 3,
+        "successRate": 100,
+        "minMs": 883,
+        "p50Ms": 899,
+        "p95Ms": 1042,
+        "maxMs": 1042
       },
       {
         "flowId": "opbnb-eth-block-and-balance",
@@ -308,10 +370,25 @@
         "sampleCount": 3,
         "successCount": 3,
         "successRate": 100,
-        "minMs": 258,
-        "p50Ms": 298,
-        "p95Ms": 1539,
-        "maxMs": 1539
+        "minMs": 183,
+        "p50Ms": 194,
+        "p95Ms": 850,
+        "maxMs": 850
+      },
+      {
+        "flowId": "opbnb-eth-block-and-balance",
+        "label": "opBNB Testnet RPC Balance & Block",
+        "domain": "opbnb-testnet",
+        "policy": "MIXNET_REQUIRED",
+        "mode": "mixnet",
+        "provenance": "LIVE_MIXNET",
+        "sampleCount": 3,
+        "successCount": 3,
+        "successRate": 100,
+        "minMs": 816,
+        "p50Ms": 1569,
+        "p95Ms": 8136,
+        "maxMs": 8136
       },
       {
         "flowId": "greenfield-storage-params",
@@ -323,10 +400,25 @@
         "sampleCount": 3,
         "successCount": 3,
         "successRate": 100,
-        "minMs": 493,
-        "p50Ms": 527,
-        "p95Ms": 2093,
-        "maxMs": 2093
+        "minMs": 328,
+        "p50Ms": 331,
+        "p95Ms": 1499,
+        "maxMs": 1499
+      },
+      {
+        "flowId": "greenfield-storage-params",
+        "label": "BNB Greenfield Storage Parameters",
+        "domain": "greenfield-testnet",
+        "policy": "MIXNET_REQUIRED",
+        "mode": "mixnet",
+        "provenance": "LIVE_MIXNET",
+        "sampleCount": 3,
+        "successCount": 3,
+        "successRate": 100,
+        "minMs": 979,
+        "p50Ms": 1021,
+        "p95Ms": 8472,
+        "maxMs": 8472
       },
       {
         "flowId": "greenfield-sp-metadata",
@@ -338,17 +430,32 @@
         "sampleCount": 3,
         "successCount": 3,
         "successRate": 100,
-        "minMs": 335,
-        "p50Ms": 391,
-        "p95Ms": 1795,
-        "maxMs": 1795
+        "minMs": 345,
+        "p50Ms": 354,
+        "p95Ms": 1602,
+        "maxMs": 1602
+      },
+      {
+        "flowId": "greenfield-sp-metadata",
+        "label": "BNB Greenfield SP Gateway Metadata",
+        "domain": "greenfield-testnet",
+        "policy": "MIXNET_REQUIRED",
+        "mode": "mixnet",
+        "provenance": "LIVE_MIXNET",
+        "sampleCount": 3,
+        "successCount": 3,
+        "successRate": 100,
+        "minMs": 842,
+        "p50Ms": 1117,
+        "p95Ms": 9642,
+        "maxMs": 9642
       }
     ]
   },
   "integrity": {
     "algorithm": "SHA-256",
-    "sha256": "4775cef92f6b3920d822b68302ab840e9d79cfd2a65315c36b93fb9941e733fb",
-    "canonicalBytes": 10669,
-    "signedAt": "2026-12-20T13:53:26.048Z"
+    "sha256": "dc15834ad274e6f2af49e518257f3a693a3c9b1418067d565b47b7718541c739",
+    "canonicalBytes": 12144,
+    "signedAt": "2026-12-20T14:12:12.400Z"
   }
 }

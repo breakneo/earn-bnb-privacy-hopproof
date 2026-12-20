@@ -10,6 +10,10 @@ import {
   getBenchmarkableFlows,
   inspectBnbNetwork,
   isValidEvmAddress,
+  isValidNymGatewayId,
+  isValidNymIprAddress,
+  NymMixnetTransport,
+  pickHealthyNymGateway,
   renderRoutingReportMarkdown,
   runFullRoutingAudit,
   summarizeFlowSamples,
@@ -335,5 +339,190 @@ describe('BNB Inspector helpers', () => {
       latencyBenchmarks: []
     });
     expect(rep.integrity.sha256).toHaveLength(64);
+  });
+});
+
+describe('GatewayPicker & NymMixnetTransport validation', () => {
+  const sampleDirectoryPayload = {
+    nodes: {
+      data: [
+        {
+          node_id: 10,
+          ed25519_identity_pubkey: 'CRrLDzZi88zFDUg7sAyw3KYr4K3yKudEY5byLyh2NZ3x',
+          ip_addresses: ['169.58.55.94'],
+          role: 'EntryGateway',
+          performance: '0.99',
+          entry: { hostname: 'gw-a.example.org', ws_port: 9000, wss_port: 9001 }
+        },
+        {
+          node_id: 11,
+          ed25519_identity_pubkey: '4WgKhJdmUffz4e1o1ftVAGS3HnG56LiNAxA9dmaekrVd',
+          ip_addresses: ['195.58.137.160'],
+          role: 'EntryGateway',
+          performance: '1.00',
+          entry: { hostname: 'gw-b.example.org', ws_port: 9000, wss_port: 9001 }
+        },
+        {
+          node_id: 12,
+          ed25519_identity_pubkey: '5oQ4LA7Mm1VJ6nJ8nzi6PqXRZo4GyzgGxcZjq4QxcCaS',
+          ip_addresses: ['185.100.84.207'],
+          role: 'Inactive',
+          performance: '0.40',
+          entry: { hostname: 'gw-low.example.org', ws_port: 9000, wss_port: 9001 }
+        }
+      ]
+    }
+  };
+
+  function makeMockFetch(payload: unknown): typeof fetch {
+    return vi.fn(async () =>
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      })
+    ) as unknown as typeof fetch;
+  }
+
+  it('validates Base58 Nym gateway keys and IPR addresses accurately', () => {
+    expect(isValidNymGatewayId('CRrLDzZi88zFDUg7sAyw3KYr4K3yKudEY5byLyh2NZ3x')).toBe(true);
+    expect(isValidNymGatewayId('not-a-valid-key!')).toBe(false);
+    expect(isValidNymGatewayId('0OIl12345678901234567890123456789012345')).toBe(false);
+
+    expect(
+      isValidNymIprAddress(
+        '5kgHVaHnL8tDADqDgGZ2wwnv7KD43Nz1EvSdjWTBDJEx.By7tKQa413CEbVgLyVZAhC7Sa5WVURrEEJsszTb4G65P@7H8bYT1UrEgtT4ch7hG1sjUAH72zCYqhcbeQyXjWuiW1'
+      )
+    ).toBe(true);
+    expect(isValidNymIprAddress('invalid-ipr')).toBe(false);
+  });
+
+  it('prefers reachable WSS:9001 gateways when TLS port 9001 succeeds', async () => {
+    const picker = await pickHealthyNymGateway({
+      tlsMode: 'auto',
+      fetchFn: makeMockFetch(sampleDirectoryPayload),
+      probeWsFn: async (url) => {
+        if (url === 'wss://gw-b.example.org:9001/') {
+          return { ok: true, rttMs: 220, protocolVersion: 6 };
+        }
+        if (url === 'wss://gw-a.example.org:9001/') {
+          return { ok: true, rttMs: 140, protocolVersion: 6 };
+        }
+        return { ok: false, rttMs: 500, protocolVersion: null, error: 'close(1002)' };
+      }
+    });
+
+    expect(picker.totalDirectoryNodes).toBe(3);
+    expect(picker.eligibleNodes).toBe(2);
+    expect(picker.wssReachableCount).toBe(2);
+    expect(picker.wsReachableCount).toBe(0);
+    expect(picker.recommendedTransportMode).toBe('wss-9001');
+    expect(picker.recommended?.identityKey).toBe(
+      'CRrLDzZi88zFDUg7sAyw3KYr4K3yKudEY5byLyh2NZ3x'
+    );
+  });
+
+  it('falls back to live Nym WS:9000 entry gateway when WSS:9001 is blocked in auto mode', async () => {
+    const picker = await pickHealthyNymGateway({
+      tlsMode: 'auto',
+      allowWsFallback: true,
+      fetchFn: makeMockFetch(sampleDirectoryPayload),
+      probeWsFn: async (url) => {
+        if (url.startsWith('wss://')) {
+          return { ok: false, rttMs: 300, protocolVersion: null, error: 'close(1002)' };
+        }
+        if (url === 'ws://195.58.137.160:9000/') {
+          return { ok: true, rttMs: 180, protocolVersion: 6 };
+        }
+        return { ok: true, rttMs: 320, protocolVersion: 6 };
+      }
+    });
+
+    expect(picker.wssReachableCount).toBe(0);
+    expect(picker.wsReachableCount).toBe(2);
+    expect(picker.recommendedTransportMode).toBe('ws-9000');
+    expect(picker.recommended?.identityKey).toBe(
+      '4WgKhJdmUffz4e1o1ftVAGS3HnG56LiNAxA9dmaekrVd'
+    );
+  });
+
+  it('fails closed in strict wss mode when WSS:9001 is unreachable', async () => {
+    const probeWsFn = vi.fn(async () => ({
+      ok: false,
+      rttMs: 250,
+      protocolVersion: null,
+      error: 'close(1002)'
+    }));
+    const picker = await pickHealthyNymGateway({
+      tlsMode: 'wss',
+      fetchFn: makeMockFetch(sampleDirectoryPayload),
+      probeWsFn
+    });
+
+    expect(picker.recommended).toBeNull();
+    expect(picker.recommendedTransportMode).toBe('none');
+    expect(picker.wsReachableCount).toBe(0);
+    for (const [url] of probeWsFn.mock.calls as unknown as Array<[string]>) {
+      expect(url.startsWith('wss://')).toBe(true);
+    }
+  });
+
+  it('rejects malformed preferredGateway or preferredIpr in NymMixnetTransport fail-closed', async () => {
+    const badGw = new NymMixnetTransport({ preferredGateway: 'bad!!key' });
+    const gwStatus = await badGw.connect(2000);
+    expect(gwStatus.connected).toBe(false);
+    expect(gwStatus.status).toBe('UNAVAILABLE_FAIL_CLOSED');
+    expect(gwStatus.detail).toContain('Invalid preferredGateway');
+
+    const badIpr = new NymMixnetTransport({ preferredIpr: 'not-an-ipr' });
+    const iprStatus = await badIpr.connect(2000);
+    expect(iprStatus.connected).toBe(false);
+    expect(iprStatus.status).toBe('UNAVAILABLE_FAIL_CLOSED');
+    expect(iprStatus.detail).toContain('Invalid preferredIpr');
+  });
+
+  it('records both CLEARNET_BASELINE and LIVE_MIXNET rows when separated, and trips on exit IP collision', async () => {
+    const mixOk = createMockTransport('mix', 'LIVE_MIXNET', async (req) => {
+      if (req.url.includes('ipify')) {
+        return { ok: true, status: 200, bodyText: '{"ip":"194.29.186.186"}', latencyMs: 890 };
+      }
+      return { ok: true, status: 200, bodyText: '{"jsonrpc":"2.0","id":1,"result":"0x1"}', latencyMs: 920 };
+    });
+    const base = createMockTransport('base', 'CLEARNET_BASELINE', async (req) => {
+      if (req.url.includes('ipify')) {
+        return { ok: true, status: 200, bodyText: '{"ip":"56.10.150.108"}', latencyMs: 120 };
+      }
+      return { ok: true, status: 200, bodyText: '{"jsonrpc":"2.0","id":1,"result":"0x1"}', latencyMs: 180 };
+    });
+
+    const guard = new FailClosedGuard({ mixnetTransport: mixOk, baselineTransport: base });
+    const report = await runFullRoutingAudit({
+      guard,
+      runtime: 'node',
+      attemptLiveMixnet: true,
+      samplesPerFlow: 2
+    });
+
+    expect(report.payload.echoIp.ipSeparated).toBe(true);
+    expect(report.payload.latencyBenchmarks.filter((b) => b.provenance === 'LIVE_MIXNET').length).toBeGreaterThanOrEqual(7);
+    expect(report.payload.latencyBenchmarks.filter((b) => b.provenance === 'CLEARNET_BASELINE').length).toBeGreaterThanOrEqual(7);
+
+    // Collision scenario: Mixnet returns same IP as direct baseline -> must block!
+    const mixColliding = createMockTransport('mix-bad', 'LIVE_MIXNET', async () => ({
+      ok: true,
+      status: 200,
+      bodyText: '{"ip":"56.10.150.108"}',
+      latencyMs: 500
+    }));
+    const guardCollide = new FailClosedGuard({ mixnetTransport: mixColliding, baselineTransport: base });
+    const collideReport = await runFullRoutingAudit({
+      guard: guardCollide,
+      runtime: 'node',
+      attemptLiveMixnet: true,
+      samplesPerFlow: 1
+    });
+
+    expect(collideReport.payload.echoIp.mixnetExitIp).toBeNull();
+    expect(collideReport.payload.echoIp.ipSeparated).toBeNull();
+    expect(collideReport.payload.environment.nymStatus).toBe('UNAVAILABLE_FAIL_CLOSED');
   });
 });

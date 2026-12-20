@@ -127,6 +127,14 @@ export function renderRoutingReportMarkdown(report: RoutingAuditReport): string 
   lines.push(
     `- **Nym Mixnet Status**: \`${payload.environment.nymStatus}\` (${payload.environment.nymDetail})`
   );
+  if (payload.environment.nymGateway) {
+    lines.push(
+      `- **Nym Entry Gateway**: \`${payload.environment.nymGateway}\`${payload.environment.nymTransportMode ? ` (\`${payload.environment.nymTransportMode}\`)` : ''}`
+    );
+  }
+  if (payload.environment.nymIpr) {
+    lines.push(`- **Nym Exit IPR**: \`${payload.environment.nymIpr}\``);
+  }
   lines.push(`- **Report Integrity (SHA-256)**: \`${integrity.sha256}\``);
   lines.push('');
 

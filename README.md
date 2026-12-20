@@ -11,10 +11,10 @@ Fail-closed **Nym Mixnet** privacy shield and verifiable multi-flow routing audi
 
 ## Monorepo Layout
 
-- `packages/core` (`@hopproof/core`): Shared TypeScript flow registry, fail-closed guard FSM, `@nymproject/mix-fetch` adapter, P50/P95 + SHA-256 report builder, and BNB RPC inspector.
-- `packages/cli` (`@hopproof/cli`): Node CLI (`hopproof flows`, `hopproof audit`, `hopproof verify-report <file>`).
-- `apps/web` (`@hopproof/web`): Static Vite + React + TypeScript interactive audit console.
-- `docs/`: [PRD.md](docs/PRD.md), [ROUTING_POLICY.md](docs/ROUTING_POLICY.md), live [sample-audit-report.md](docs/sample-audit-report.md) / [sample-audit-report.json](docs/sample-audit-report.json), and UI verification screenshots in `docs/screenshots/`.
+- `packages/core` (`@hopproof/core`): Shared TypeScript flow registry, fail-closed guard FSM, Nym directory `gatewayPicker`, `@nymproject/mix-fetch` adapter, P50/P95 + SHA-256 report builder, and BNB RPC inspector.
+- `packages/cli` (`@hopproof/cli`): Node CLI (`hopproof flows`, `hopproof gateways`, `hopproof audit [--preferred-gateway] [--preferred-ipr] [--tls-mode]`, `hopproof verify-report <file>`).
+- `apps/web` (`@hopproof/web`): Static Vite + React + TypeScript interactive audit console with `public/_headers` for Cloudflare Pages / static hosting.
+- `docs/`: [PRD.md](docs/PRD.md), [ROUTING_POLICY.md](docs/ROUTING_POLICY.md), [NYM_LIVE_DIAGNOSTICS.md](docs/NYM_LIVE_DIAGNOSTICS.md), [DEPLOYMENT.md](docs/DEPLOYMENT.md), [HACKQUEST_SUBMISSION.md](docs/HACKQUEST_SUBMISSION.md), live `LIVE_MIXNET` [sample-audit-report.md](docs/sample-audit-report.md) / [sample-audit-report.json](docs/sample-audit-report.json), and UI verification screenshots in `docs/screenshots/`.
 
 ## Quickstart
 
@@ -35,6 +35,9 @@ npm run dev
 ```bash
 # Print classified flow policy matrix
 node packages/cli/dist/cli.js flows
+
+# Probe live Nym entry gateways from the official directory API
+node packages/cli/dist/cli.js gateways
 
 # Run live routing audit and export SHA-256 verified reports
 node packages/cli/dist/cli.js audit --live-nym --samples 3 \

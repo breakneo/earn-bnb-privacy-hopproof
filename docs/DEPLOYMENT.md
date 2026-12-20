@@ -1,0 +1,77 @@
+# HopProof — Static Deployment & WASM Compatibility Guide
+
+HopProof's web audit console (`apps/web`) is a 100% static Vite + React + TypeScript application that requires **zero backend server**, **zero paid API keys**, and **zero native C++ dependencies**.
+
+---
+
+## 1. WASM Worker & `COOP`/`COEP` Header Verification
+
+We audited `@nymproject/mix-fetch@3.1.2` (`@nymproject/mix-tunnel@0.3.7`, `smolmix-wasm`) directly in `dist/esm/index.js` and `dist/node/node.js` and verified it in headless Chromium:
+
+- **`SharedArrayBuffer` / `Atomics` usage**: **None (`0` references)**. `smolmix-wasm` runs single-threaded WebAssembly inside a standard browser Web Worker bundled via ESM.
+- **Why `COEP: require-corp` is intentionally omitted**: Setting `Cross-Origin-Embedder-Policy: require-corp` causes Chromium/Firefox/Safari to block cross-origin `fetch()` responses from public BNB Chain endpoints (`data-seed-prebsc-1-s1.bnbchain.org:8545`, `opbnb-testnet-rpc.bnbchain.org`, `gnfd-testnet-fullnode-tendermint-us.bnbchain.org`, `gnfd-testnet-sp1.bnbchain.org`, `api.ipify.org`) because those endpoints send `Access-Control-Allow-Origin: *` without `Cross-Origin-Resource-Policy: cross-origin`.
+- **Verified static header policy (`apps/web/public/_headers`)**:
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: no-referrer`
+  - `Cross-Origin-Opener-Policy: same-origin-allow-popups`
+  - `/*.wasm` → `Content-Type: application/wasm` + `Cache-Control: public, max-age=31536000, immutable`
+  - `/assets/*` → `Cache-Control: public, max-age=31536000, immutable`
+
+This preserves both **WASM Web Worker execution** and **100% CORS compatibility** for BNB Chain / opBNB / Greenfield public endpoints.
+
+---
+
+## 2. HTTPS vs Localhost Entry-Gateway Transport Notes
+
+- **HTTPS Static Deployments (Cloudflare Pages / GitHub Pages)**:
+  - Browsers enforce Mixed Content rules on `https://` origins, allowing only TLS WebSockets (`wss://<gateway>:9001/`).
+  - HopProof's `gatewayPicker` automatically probes active Nym entry gateways on `wss://:9001` first.
+  - On direct internet connections where port `9001` TLS is reachable, the browser connects directly over `wss://:9001` (`LIVE_MIXNET`).
+  - Behind restrictive corporate proxies/firewalls that block outbound port `9001` TLS, HopProof **never downgrades to clearnet** — it displays `UNAVAILABLE_FAIL_CLOSED` with `0` clearnet leaks, while still serving the verified live CLI `LIVE_MIXNET` audit snapshot and interactive Chaos Drill Lab + Zero-Wallet BNB Inspector.
+- **Local Development / Node CLI (`http://localhost:5173` or `hopproof audit --live-nym`)**:
+  - When `wss://:9001` is unreachable, `tlsMode: 'auto'` automatically picks a verified live Nym `ws://:9000` entry gateway (still 100% Nym Mixnet Sphinx encryption + in-tunnel DoH + smoltcp TLS 1.3).
+
+---
+
+## 3. Deploy to Cloudflare Pages (Recommended)
+
+1. Connect the GitHub repository (`breakneo/earn-bnb-privacy-hopproof`) in Cloudflare Pages.
+2. Configure build settings:
+   - **Build command**: `npm ci && npm run build`
+   - **Build output directory**: `apps/web/dist`
+   - **Node version**: `22` (or `24`)
+3. Cloudflare Pages automatically applies `apps/web/dist/_headers` (copied from `apps/web/public/_headers`).
+
+CLI deploy (optional via Wrangler):
+```sh
+npm ci && npm run build
+npx wrangler pages deploy apps/web/dist --project-name hopproof
+```
+
+---
+
+## 4. Deploy to GitHub Pages
+
+1. Build with relative/subpath base if hosted under `/<repo>/`:
+   ```sh
+   npm ci && npm run build --workspace=@hopproof/core
+   npx --workspace=@hopproof/web vite build --base=/earn-bnb-privacy-hopproof/
+   ```
+2. Publish `apps/web/dist/` using `actions/upload-pages-artifact` + `actions/deploy-pages`.
+3. Note: GitHub Pages serves `.wasm` with `application/wasm` automatically and does not require `_headers` (since `COOP`/`COEP` is not needed for `smolmix-wasm`).
+
+---
+
+## 5. Local Verification Preview
+
+```sh
+npm ci && npm run build
+npx --workspace=@hopproof/web vite preview --host 127.0.0.1 --port 4173
+```
+
+Open `http://127.0.0.1:4173` to verify:
+- Verified `LIVE_MIXNET` Echo IP separation (`56.10.150.108` vs `194.29.186.186`)
+- 14-row multi-flow `LIVE_MIXNET` vs `CLEARNET_BASELINE` latency comparison across BSC Testnet, opBNB Testnet, and BNB Greenfield
+- 4/4 Fail-Closed Chaos Drills (`0` clearnet leaks)
+- Local SHA-256 verification badge + Markdown/JSON report export
+- Live zero-wallet BSC Testnet / opBNB RPC Inspector

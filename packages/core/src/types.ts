@@ -174,6 +174,9 @@ export interface RoutingAuditPayload {
     nymSdkPackage: string;
     nymStatus: 'LIVE_CONNECTED' | 'UNAVAILABLE_FAIL_CLOSED' | 'NOT_ATTEMPTED';
     nymDetail: string;
+    nymGateway?: string;
+    nymIpr?: string;
+    nymTransportMode?: 'wss-9001' | 'ws-9000' | 'none';
   };
   trafficCoverage: {
     totalFlows: number;
