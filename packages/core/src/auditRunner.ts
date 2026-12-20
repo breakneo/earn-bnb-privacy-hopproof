@@ -23,7 +23,25 @@ export interface RunAuditOptions {
   samplesPerFlow?: number;
   mixnetConnectTimeoutMs?: number;
   mixnetRequestTimeoutMs?: number;
+  redactDirectIp?: boolean;
   onProgress?: (message: string) => void;
+}
+
+export function maskIpAddress(ip: string): string {
+  const trimmed = ip.trim();
+  if (trimmed.includes('.')) {
+    const parts = trimmed.split('.');
+    if (parts.length === 4) {
+      return `${parts[0]}.${parts[1]}.x.x`;
+    }
+  }
+  if (trimmed.includes(':')) {
+    const parts = trimmed.split(':').filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0]}:${parts[1]}::redacted`;
+    }
+  }
+  return '[redacted]';
 }
 
 const ALL_CHAOS_SCENARIOS: FaultScenario[] = [
@@ -44,6 +62,7 @@ export async function runFullRoutingAudit(
     samplesPerFlow = 2,
     mixnetConnectTimeoutMs = 45_000,
     mixnetRequestTimeoutMs = 35_000,
+    redactDirectIp = false,
     onProgress
   } = options;
 
@@ -100,9 +119,11 @@ export async function runFullRoutingAudit(
           elapsedMs: mixEcho.response.latencyMs
         };
       }
+      const displayDirectIp =
+        directIp && redactDirectIp ? maskIpAddress(directIp) : directIp;
       echoNote =
         mixnetExitIp && directIp && mixnetExitIp !== directIp
-          ? `Verified live IP separation: direct=${directIp} vs mixnetExit=${mixnetExitIp}.`
+          ? `Verified live IP separation: direct=${displayDirectIp}${redactDirectIp ? ' (redacted)' : ''} vs mixnetExit=${mixnetExitIp}.`
           : 'Live Mixnet response received; see provenance fields for exit IP status.';
     } else {
       mixnetProvenance = 'MIXNET_UNAVAILABLE';
@@ -214,7 +235,7 @@ export async function runFullRoutingAudit(
       flows: [...FLOW_REGISTRY]
     },
     echoIp: {
-      directIp,
+      directIp: directIp && redactDirectIp ? maskIpAddress(directIp) : directIp,
       directLatencyMs,
       directProvenance: 'CLEARNET_BASELINE',
       mixnetExitIp,

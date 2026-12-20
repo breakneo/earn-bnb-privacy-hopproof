@@ -5,6 +5,7 @@ import {
   computePercentile,
   FailClosedGuard,
   FLOW_REGISTRY,
+  formatNumberWithCommas,
   formatWeiToEther,
   formatWeiToGwei,
   getBenchmarkableFlows,
@@ -12,6 +13,7 @@ import {
   isValidEvmAddress,
   isValidNymGatewayId,
   isValidNymIprAddress,
+  maskIpAddress,
   NymMixnetTransport,
   pickHealthyNymGateway,
   renderRoutingReportMarkdown,
@@ -524,5 +526,127 @@ describe('GatewayPicker & NymMixnetTransport validation', () => {
     expect(collideReport.payload.echoIp.mixnetExitIp).toBeNull();
     expect(collideReport.payload.echoIp.ipSeparated).toBeNull();
     expect(collideReport.payload.environment.nymStatus).toBe('UNAVAILABLE_FAIL_CLOSED');
+  });
+});
+
+describe('R2 hardening: monotonic drill counters, sub-0.01 Gwei, AbortSignal & IP redaction', () => {
+  it('maintains monotonic guard.getStats().blockedCount across single drill, run-all, and resetCircuit', async () => {
+    const mix = createMockTransport('mix', 'LIVE_MIXNET', async () => ({}));
+    const base = createMockTransport('base', 'CLEARNET_BASELINE', async () => ({}));
+    const guard = new FailClosedGuard({
+      mixnetTransport: mix,
+      baselineTransport: base
+    });
+
+    expect(guard.getStats().blockedCount).toBe(0);
+    expect(guard.getCircuitState()).toBe('MIXNET_HEALTHY');
+
+    // Retryable drill increments blockedCount by 2 (DEGRADED_RETRYING -> CIRCUIT_OPEN_FAIL_CLOSED)
+    const first = await guard.runChaosDrill('gateway_down');
+    expect(first.blocked).toBe(true);
+    expect(guard.getCircuitState()).toBe('CIRCUIT_OPEN_FAIL_CLOSED');
+    const afterFirst = guard.getStats().blockedCount;
+    expect(afterFirst).toBe(2);
+
+    // Running all 4 drills strictly increases blockedCount and ends CIRCUIT_OPEN_FAIL_CLOSED
+    for (const s of ['gateway_down', 'timeout', 'dns_leak_attempt', 'invalid_exit_ip'] as const) {
+      await guard.runChaosDrill(s);
+    }
+    const afterAll = guard.getStats().blockedCount;
+    expect(afterAll).toBeGreaterThan(afterFirst);
+    expect(guard.getCircuitState()).toBe('CIRCUIT_OPEN_FAIL_CLOSED');
+
+    // Reset circuit returns state to MIXNET_HEALTHY without regressing historical block count
+    guard.resetCircuit();
+    expect(guard.getCircuitState()).toBe('MIXNET_HEALTHY');
+    expect(guard.getStats().blockedCount).toBe(afterAll);
+    expect(guard.getStats().clearnetLeakCount).toBe(0);
+  });
+
+  it('formats ultra-low opBNB gas prices and comma-grouped balances accurately', () => {
+    expect(formatWeiToGwei('0x0')).toBe('0.00');
+    expect(formatWeiToGwei('0x3b9aca00')).toBe('1.00');
+    expect(formatWeiToGwei('0x5f5e100')).toBe('0.10');
+    // 1,000,000 wei = 0.001 Gwei (opBNB typical L2 gas)
+    expect(formatWeiToGwei('0xf4240')).toBe('0.001');
+    // 10,000 wei = 0.00001 Gwei
+    expect(formatWeiToGwei('0x2710')).toBe('0.00001');
+    // 100 wei = < 0.000001 Gwei
+    expect(formatWeiToGwei('0x64')).toBe('< 0.000001');
+
+    expect(formatNumberWithCommas('56879.194575')).toBe('56,879.194575');
+    expect(formatNumberWithCommas('1.128930')).toBe('1.128930');
+    expect(formatNumberWithCommas('1234567')).toBe('1,234,567');
+  });
+
+  it('aborts in-flight BNB Inspector queries cleanly via AbortSignal without incrementing blockedCount', async () => {
+    const slowMix = createMockTransport('slow-mix', 'LIVE_MIXNET', async (req) => {
+      return await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => resolve({ ok: true, status: 200, bodyText: '{}' }), 5000);
+        req.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            const e = new Error('Aborted');
+            e.name = 'AbortError';
+            reject(e);
+          },
+          { once: true }
+        );
+      });
+    });
+    const base = createMockTransport('base', 'CLEARNET_BASELINE', async () => ({}));
+    const guard = new FailClosedGuard({ mixnetTransport: slowMix, baselineTransport: base });
+
+    const controller = new AbortController();
+    const stages: string[] = [];
+    const promise = inspectBnbNetwork({
+      guard,
+      network: 'opbnb-testnet',
+      mode: 'mixnet',
+      signal: controller.signal,
+      onStage: (s) => stages.push(s)
+    });
+
+    controller.abort();
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(stages.length).toBeGreaterThan(0);
+    expect(guard.getStats().blockedCount).toBe(0);
+    expect(base.callCount).toBe(0);
+  });
+
+  it('masks direct IP when redactDirectIp is true while preserving ipSeparated and valid SHA-256', async () => {
+    expect(maskIpAddress('56.10.150.108')).toBe('56.10.x.x');
+    expect(maskIpAddress('2001:db8:85a3::8a2e')).toBe('2001:db8::redacted');
+
+    const mix = createMockTransport('mix', 'LIVE_MIXNET', async (req) => {
+      if (req.url.includes('ipify')) {
+        return { ok: true, status: 200, bodyText: '{"ip":"194.29.186.186"}', latencyMs: 600 };
+      }
+      return { ok: true, status: 200, bodyText: '{"jsonrpc":"2.0","id":1,"result":"0x1"}', latencyMs: 500 };
+    });
+    const base = createMockTransport('base', 'CLEARNET_BASELINE', async (req) => {
+      if (req.url.includes('ipify')) {
+        return { ok: true, status: 200, bodyText: '{"ip":"56.10.150.108"}', latencyMs: 100 };
+      }
+      return { ok: true, status: 200, bodyText: '{"jsonrpc":"2.0","id":1,"result":"0x1"}', latencyMs: 120 };
+    });
+
+    const guard = new FailClosedGuard({ mixnetTransport: mix, baselineTransport: base });
+    const report = await runFullRoutingAudit({
+      guard,
+      runtime: 'node',
+      attemptLiveMixnet: true,
+      samplesPerFlow: 1,
+      redactDirectIp: true
+    });
+
+    expect(report.payload.echoIp.directIp).toBe('56.10.x.x');
+    expect(report.payload.echoIp.mixnetExitIp).toBe('194.29.186.186');
+    expect(report.payload.echoIp.ipSeparated).toBe(true);
+    expect(report.payload.echoIp.note).not.toContain('56.10.150.108');
+
+    const verified = await verifySignedRoutingReport(report);
+    expect(verified.valid).toBe(true);
   });
 });

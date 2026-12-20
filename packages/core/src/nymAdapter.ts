@@ -76,7 +76,12 @@ export class NymMixnetTransport implements HopProofTransport {
     return { ...this.lastStatus };
   }
 
-  async connect(timeoutMs?: number): Promise<NymProbeStatus> {
+  async connect(timeoutMs?: number, signal?: AbortSignal): Promise<NymProbeStatus> {
+    if (signal?.aborted) {
+      const abortErr = new Error('Mixnet connection cancelled by user.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
     if (this.connected && this.mod) {
       return this.getStatus();
     }
@@ -136,12 +141,35 @@ export class NymMixnetTransport implements HopProofTransport {
     let pickerReport: GatewayPickerReport | undefined;
 
     if (autoPickGateway) {
-      pickerReport = await pickHealthyNymGateway({
+      const abortPromise = signal
+        ? new Promise<never>((_, reject) => {
+            if (signal.aborted) {
+              const e = new Error('Mixnet connection cancelled by user.');
+              e.name = 'AbortError';
+              reject(e);
+              return;
+            }
+            signal.addEventListener(
+              'abort',
+              () => {
+                const e = new Error('Mixnet connection cancelled by user.');
+                e.name = 'AbortError';
+                reject(e);
+              },
+              { once: true }
+            );
+          })
+        : null;
+
+      const pickPromise = pickHealthyNymGateway({
         tlsMode,
         preferredGateway: userPreferredGateway,
         maxCandidates: 8,
         probeTimeoutMs: Math.min(4000, Math.floor(effectiveTimeout / 4))
       });
+      pickerReport = abortPromise
+        ? await Promise.race([pickPromise, abortPromise])
+        : await pickPromise;
 
       if (pickerReport.recommended) {
         if (!selectedGateway) {
@@ -171,7 +199,7 @@ export class NymMixnetTransport implements HopProofTransport {
       const mod = await import('@nymproject/mix-fetch');
       this.mod = mod;
 
-      await Promise.race([
+      const raceList: Promise<unknown>[] = [
         mod.setupMixTunnel({
           connectTimeoutMs: effectiveTimeout,
           iprAttemptTimeoutMs:
@@ -193,7 +221,31 @@ export class NymMixnetTransport implements HopProofTransport {
             effectiveTimeout + 2000
           );
         })
-      ]);
+      ];
+
+      if (signal) {
+        raceList.push(
+          new Promise<never>((_, reject) => {
+            if (signal.aborted) {
+              const e = new Error('Mixnet connection cancelled by user.');
+              e.name = 'AbortError';
+              reject(e);
+              return;
+            }
+            signal.addEventListener(
+              'abort',
+              () => {
+                const e = new Error('Mixnet connection cancelled by user.');
+                e.name = 'AbortError';
+                reject(e);
+              },
+              { once: true }
+            );
+          })
+        );
+      }
+
+      await Promise.race(raceList);
 
       const state = await mod.getTunnelState();
       const elapsedMs = Math.round(performance.now() - t0);
@@ -233,6 +285,11 @@ export class NymMixnetTransport implements HopProofTransport {
       }
       return this.getStatus();
     } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        const abortErr = new Error('Mixnet connection cancelled by user.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
       const elapsedMs = Math.round(performance.now() - t0);
       const message = err instanceof Error ? err.message : String(err);
       this.connected = false;
@@ -268,10 +325,15 @@ export class NymMixnetTransport implements HopProofTransport {
   }
 
   async send(req: TransportRequest): Promise<TransportResponse> {
+    if (req.signal?.aborted) {
+      const abortErr = new Error('Request cancelled by user.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
     const t0 = performance.now();
 
     if (!this.connected || !this.mod) {
-      const status = await this.connect(req.timeoutMs);
+      const status = await this.connect(req.timeoutMs, req.signal);
       if (!status.connected || !this.mod) {
         return {
           ok: false,
@@ -286,11 +348,17 @@ export class NymMixnetTransport implements HopProofTransport {
     }
 
     try {
+      const timeoutSignal = AbortSignal.timeout(req.timeoutMs ?? 35_000);
+      const combinedSignal =
+        req.signal && typeof AbortSignal.any === 'function'
+          ? AbortSignal.any([timeoutSignal, req.signal])
+          : req.signal ?? timeoutSignal;
+
       const res = await this.mod.mixFetch(req.url, {
         method: req.method,
         headers: req.headers,
         body: req.body,
-        signal: AbortSignal.timeout(req.timeoutMs ?? 35_000)
+        signal: combinedSignal
       });
       const bodyText = await res.text();
       return {
@@ -305,6 +373,11 @@ export class NymMixnetTransport implements HopProofTransport {
         error: res.ok ? undefined : `Mixnet HTTP ${res.status}`
       };
     } catch (err) {
+      if (req.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        const abortErr = new Error('Request cancelled by user.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
       return {
         ok: false,
         status: 0,

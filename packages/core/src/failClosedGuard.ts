@@ -196,7 +196,8 @@ export class FailClosedGuard {
         method: flow.method,
         headers: { ...defaultReq.headers, ...options.headers },
         body: options.overrideBody ?? defaultReq.body,
-        timeoutMs: options.timeoutMs ?? this.defaultTimeoutMs
+        timeoutMs: options.timeoutMs ?? this.defaultTimeoutMs,
+        signal: options.signal
       });
 
       const event = this.recordEvent({
@@ -304,13 +305,19 @@ export class FailClosedGuard {
     let lastLatency = 0;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (options.signal?.aborted) {
+        const abortErr = new Error('Request cancelled by user.');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
       try {
         const res = await this.config.mixnetTransport.send({
           url: options.overrideUrl ?? flow.endpoint,
           method: flow.method,
           headers: { ...defaultReq.headers, ...options.headers },
           body: options.overrideBody ?? defaultReq.body,
-          timeoutMs: options.timeoutMs ?? this.defaultTimeoutMs
+          timeoutMs: options.timeoutMs ?? this.defaultTimeoutMs,
+          signal: options.signal
         });
         lastLatency = res.latencyMs;
         lastStatus = res.status;
@@ -375,6 +382,11 @@ export class FailClosedGuard {
 
         lastError = res.error ?? `Mixnet HTTP status ${res.status}`;
       } catch (err) {
+        if (options.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          const abortErr = new Error('Request cancelled by user.');
+          abortErr.name = 'AbortError';
+          throw abortErr;
+        }
         lastError = err instanceof Error ? err.message : String(err);
       }
 

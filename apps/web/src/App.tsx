@@ -19,7 +19,10 @@ import { BnbInspectorSection } from './components/BnbInspectorSection';
 import { ChaosDrillSection } from './components/ChaosDrillSection';
 import { HeaderBar } from './components/HeaderBar';
 import { LatencyReportSection } from './components/LatencyReportSection';
-import { TopologySection } from './components/TopologySection';
+import {
+  TopologySection,
+  type TopologyMode
+} from './components/TopologySection';
 
 const INITIAL_REPORT = sampleReportData as unknown as RoutingAuditReport;
 
@@ -42,6 +45,7 @@ export function App() {
 
   const [report, setReport] = useState<RoutingAuditReport>(INITIAL_REPORT);
   const [isLiveBrowserRun, setIsLiveBrowserRun] = useState(false);
+  const [browserNymConnected, setBrowserNymConnected] = useState(false);
   const [runningAudit, setRunningAudit] = useState(false);
   const [probingGateways, setProbingGateways] = useState(false);
   const [retryingMixnet, setRetryingMixnet] = useState(false);
@@ -54,24 +58,24 @@ export function App() {
   const [gatewayPickerReport, setGatewayPickerReport] =
     useState<GatewayPickerReport | null>(null);
 
-  const [circuitState, setCircuitState] = useState<CircuitState>('MIXNET_HEALTHY');
-  const [activeFault, setActiveFault] = useState<FaultScenario | null>(null);
-  const [drills, setDrills] = useState<ChaosDrillResult[]>(
-    INITIAL_REPORT.payload.failClosedVerification.drills
+  const [circuitState, setCircuitState] = useState<CircuitState>(() =>
+    guard.getCircuitState()
   );
+  const [sessionDrills, setSessionDrills] = useState<
+    Partial<Record<FaultScenario, ChaosDrillResult>>
+  >({});
+  const [chaosNotice, setChaosNotice] = useState<string>('');
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [blockedCount, setBlockedCount] = useState<number>(
-    INITIAL_REPORT.payload.failClosedVerification.drills.length
-  );
+  const [blockedCount, setBlockedCount] = useState<number>(0);
   const [clearnetLeakCount, setClearnetLeakCount] = useState<number>(0);
 
   function syncGuardState() {
     const stats = guard.getStats();
-    setCircuitState(stats.circuitState);
-    setActiveFault(guard.getActiveFault());
+    setCircuitState(guard.getCircuitState());
     setAuditEvents(guard.getAuditEvents());
-    setBlockedCount(Math.max(stats.blockedCount, drills.length));
+    setBlockedCount(stats.blockedCount);
     setClearnetLeakCount(stats.clearnetLeakCount);
+    setBrowserNymConnected(nymTransportRef.current?.getStatus().connected === true);
   }
 
   function applyNymOptions() {
@@ -99,8 +103,13 @@ export function App() {
       setGatewayPickerReport(picker);
       if (picker.recommended && !preferredGateway.trim()) {
         setPreferredGateway(picker.recommended.identityKey);
+        setProgressText(
+          `Auto-filled preferred entry gateway ${picker.recommended.identityKey.slice(0, 12)}… (${picker.recommended.protocol.toUpperCase()} ${picker.recommended.rttMs}ms).`
+        );
+      } else {
+        // Avoid duplicating picker.diagnosticNote which is already shown inside gateway-probe-results
+        setProgressText('');
       }
-      setProgressText(picker.diagnosticNote);
     } catch (err) {
       setProgressText(
         `Gateway probe failed: ${err instanceof Error ? err.message : String(err)}`
@@ -108,6 +117,13 @@ export function App() {
     } finally {
       setProbingGateways(false);
     }
+  }
+
+  function handlePinGateway(identityKey: string, protocol: string, rttMs: number | null) {
+    setPreferredGateway(identityKey);
+    setProgressText(
+      `Pinned preferred entry gateway ${identityKey.slice(0, 12)}… (${protocol.toUpperCase()}${rttMs !== null ? ` ${rttMs}ms` : ''}).`
+    );
   }
 
   async function handleRetryMixnet() {
@@ -154,7 +170,6 @@ export function App() {
         setGatewayPickerReport(nymStatus.pickerReport);
       }
       setReport(nextReport);
-      setDrills(nextReport.payload.failClosedVerification.drills);
       setIsLiveBrowserRun(true);
       setProgressText(
         `Completed live browser audit (${nextReport.payload.latencyBenchmarks.length} flow summaries, SHA-256 ${nextReport.integrity.sha256.slice(0, 12)}...).`
@@ -169,44 +184,57 @@ export function App() {
     }
   }
 
+  function handleRestoreSnapshot() {
+    setReport(INITIAL_REPORT);
+    setIsLiveBrowserRun(false);
+    setProgressText(
+      `Restored verified CLI snapshot (SHA-256 ${INITIAL_REPORT.integrity.sha256.slice(0, 12)}...).`
+    );
+  }
+
   async function handleTriggerDrill(scenario: FaultScenario) {
+    setChaosNotice('');
     const result = await guard.runChaosDrill(scenario, 'bsc-eth-send-raw-tx');
-    setDrills((prev) => {
-      const filtered = prev.filter((d) => d.scenario !== scenario);
-      return [result, ...filtered];
-    });
-    setCircuitState(result.circuitStateAfter);
-    setAuditEvents(guard.getAuditEvents());
-    const stats = guard.getStats();
-    setBlockedCount(stats.blockedCount);
-    setClearnetLeakCount(stats.clearnetLeakCount);
+    setSessionDrills((prev) => ({ ...prev, [scenario]: result }));
+    syncGuardState();
   }
 
   async function handleRunAllDrills() {
+    setChaosNotice('');
     const scenarios: FaultScenario[] = [
       'gateway_down',
       'timeout',
       'dns_leak_attempt',
       'invalid_exit_ip'
     ];
-    const results: ChaosDrillResult[] = [];
+    const nextDrills: Partial<Record<FaultScenario, ChaosDrillResult>> = {};
     for (const s of scenarios) {
-      results.push(await guard.runChaosDrill(s, 'bsc-eth-send-raw-tx'));
+      nextDrills[s] = await guard.runChaosDrill(s, 'bsc-eth-send-raw-tx');
     }
-    setDrills(results);
-    setCircuitState('CIRCUIT_OPEN_FAIL_CLOSED');
-    setAuditEvents(guard.getAuditEvents());
-    const stats = guard.getStats();
-    setBlockedCount(stats.blockedCount);
-    setClearnetLeakCount(stats.clearnetLeakCount);
+    setSessionDrills(nextDrills);
+    syncGuardState();
   }
 
   function handleResetCircuit() {
     guard.setActiveFault(null);
     guard.resetCircuit();
-    setCircuitState(guard.getCircuitState());
-    setActiveFault(null);
+    setSessionDrills({});
+    setChaosNotice(
+      'Circuit reset to MIXNET_HEALTHY — active drill states cleared; live session block count and event log preserved.'
+    );
+    syncGuardState();
   }
+
+  const topologyMode: TopologyMode = browserNymConnected
+    ? 'live_connected'
+    : !isLiveBrowserRun && report.payload.environment.nymStatus === 'LIVE_CONNECTED'
+      ? 'snapshot_verified'
+      : 'fail_closed_standby';
+
+  const snapshotMeta = [
+    report.payload.environment.runtime,
+    report.payload.environment.nymTransportMode ?? 'ws-9000'
+  ].join(' · ');
 
   return (
     <div id="top">
@@ -228,7 +256,8 @@ export function App() {
 
         <TopologySection
           circuitState={circuitState}
-          nymConnected={report.payload.environment.nymStatus === 'LIVE_CONNECTED'}
+          topologyMode={topologyMode}
+          snapshotMeta={snapshotMeta}
         />
 
         <AuditRunnerSection
@@ -249,15 +278,18 @@ export function App() {
           onChangeTlsMode={setTlsMode}
           onChangePreferredGateway={setPreferredGateway}
           onChangePreferredIpr={setPreferredIpr}
+          onPinGateway={handlePinGateway}
           onProbeGateways={handleProbeGateways}
           onRetryMixnet={handleRetryMixnet}
           onRunAudit={handleRunAudit}
+          onRestoreSnapshot={handleRestoreSnapshot}
         />
 
         <ChaosDrillSection
           circuitState={circuitState}
-          activeFault={activeFault}
-          drills={drills}
+          snapshotDrills={report.payload.failClosedVerification.drills}
+          sessionDrills={sessionDrills}
+          chaosNotice={chaosNotice}
           auditEvents={auditEvents}
           blockedCount={blockedCount}
           clearnetLeakCount={clearnetLeakCount}

@@ -53,6 +53,7 @@ export interface TransportRequest {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }
 
 export interface TransportResponse {
@@ -79,6 +80,7 @@ export interface GuardExecuteOptions {
   headers?: Record<string, string>;
   timeoutMs?: number;
   observedDirectIp?: string;
+  signal?: AbortSignal;
 }
 
 export interface AuditEvent {

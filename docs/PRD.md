@@ -23,7 +23,7 @@ Web3 users interacting with BNB Chain dApps frequently focus on on-chain privacy
 
 | Judging Criterion | Weight | HopProof Deliverable & Proof |
 |---|---:|---|
-| **Traffic Coverage** | **30%** | Exhaustive `FlowRegistry` covering 9 classified flows across BSC Testnet (`97`), opBNB Testnet (`5611`), BNB Greenfield Testnet (LCD + Storage Provider metadata), and Echo IP verification. Every flow declares an explicit policy (`MIXNET_REQUIRED`, `CLEARNET_BASELINE_AUDIT_ONLY`, or `BLOCKED_BY_POLICY`) and documented exception rationale. |
+| **Traffic Coverage** | **30%** | Exhaustive `FlowRegistry` covering 11 classified flows across BSC Testnet (`97`), opBNB Testnet (`5611`), BNB Greenfield Testnet (LCD + Storage Provider metadata), Echo IP verification, and policy trap enforcement. Every flow declares an explicit policy (`9 MIXNET_REQUIRED`, `1 CLEARNET_BASELINE_AUDIT_ONLY`, `1 BLOCKED_BY_POLICY`) and documented exception rationale. |
 | **Routing Report** | **25%** | Automated generation of all 4 official evidence pillars: (1) complete flow inventory & exception table, (2) Echo IP comparison (`Direct Clearnet` vs `Nym Mixnet Exit` with strict `LIVE_MIXNET` / `CLEARNET_BASELINE` / `UNAVAILABLE` provenance labels), (3) 4-scenario Fail-Closed / anti-bypass fault drill proving `0` clearnet leaks, and (4) >= 5 real flows (`eth_getBalance`, `eth_getLogs`, `eth_gasPrice`, `eth_getTransactionReceipt`, `opBNB`, `Greenfield`) with P50/P95/Max latency stats + SHA-256 digest in exportable JSON and Markdown. |
 | **BNB On-Chain End-to-End Loop** | **25%** | Live read-only BSC Testnet (`chainId: 97`) & opBNB Testnet (`chainId: 5611`) inspector pre-populated with public test addresses so judges can verify live RPC calls with zero wallet setup, plus an optional EIP-1193 wallet connection & guarded broadcast preview path (`eth_sendRawTransaction` marked `MIXNET_REQUIRED`). |
 | **BNB Ecosystem Tooling Integration** | **20%** | Native multi-network coverage across **BNB Smart Chain Testnet**, **opBNB Testnet**, and **BNB Greenfield Testnet** (Tendermint LCD storage parameters + Storage Provider `/status` metadata gateways). |
@@ -64,7 +64,7 @@ Web3 users interacting with BNB Chain dApps frequently focus on on-chain privacy
                                v
 +-------------------------------------------------------------------+
 |  packages/core (@hopproof/core)                                   |
-|  - FlowRegistry      : 9 BNB/opBNB/Greenfield/Echo flow policies  |
+|  - FlowRegistry      : 11 BNB/opBNB/Greenfield/Echo flow policies |
 |  - FailClosedGuard   : FSM (HEALTHY -> DEGRADED -> CIRCUIT_OPEN)  |
 |                        + 4 deterministic fault-injection drills   |
 |  - Transport Layer   : NymMixnetTransport (@nymproject/mix-fetch) |
@@ -91,7 +91,7 @@ Web3 users interacting with BNB Chain dApps frequently focus on on-chain privacy
 | Time | Segment | Visual & Narration Focus |
 |---|---|---|
 | `0:00–0:25` | **Hook & Threat** | Show how a standard BSC Testnet RPC call (`eth_getBalance`) leaks client IP to the RPC provider and why silent fallback breaks privacy claims. |
-| `0:25–0:55` | **Traffic Coverage Matrix** | Walk through HopProof's Live Flow Topology and 9-flow Policy Matrix spanning BSC Testnet, opBNB Testnet, and BNB Greenfield Testnet. |
+| `0:25–0:55` | **Traffic Coverage Matrix** | Walk through HopProof's Live Flow Topology and 11-flow Policy Matrix spanning BSC Testnet, opBNB Testnet, and BNB Greenfield Testnet. |
 | `0:55–1:35` | **Live Audit & Echo IP** | Click "Run Routing Audit" in the web console (no wallet needed): inspect direct baseline responses, live Nym Mixnet probe status, and honest provenance labels. |
 | `1:35–2:15` | **Fail-Closed Chaos Drill** | Trigger Gateway Down, Timeout, DNS Bypass Attempt, and Exit IP Collision drills; show the circuit breaker tripping to `CIRCUIT_OPEN_FAIL_CLOSED` with `0` clearnet leaks. |
 | `2:15–2:45` | **Multi-Flow Latency & Verifiable Report** | Inspect P50/P95 latency charts across BSC, opBNB, and Greenfield flows; export Markdown + JSON report and verify its SHA-256 hash via `hopproof verify-report`. |
@@ -101,11 +101,11 @@ Web3 users interacting with BNB Chain dApps frequently focus on on-chain privacy
 
 ## 7. Submission Kit Draft (All Copy <= 300 Characters)
 
-- **Repository Description (198 chars)**:
+- **Repository Description (197 chars)**:
   `Fail-closed Nym Mixnet privacy proxy & verifiable routing audit console for BSC Testnet, opBNB, and BNB Greenfield. Includes shared TS core, CLI, chaos drills, P50/P95 benchmarks & SHA-256 reports.`
-- **Live Demo Summary (192 chars)**:
-  `Interactive zero-wallet routing auditor: inspect 9 BNB ecosystem flows, run live baseline & Nym Mixnet probes, trigger 4 fail-closed bypass drills, and export SHA-256 verified Markdown reports.`
-- **X / Twitter Post Draft (254 chars)**:
+- **Live Demo Summary (194 chars)**:
+  `Interactive zero-wallet routing auditor: inspect 11 BNB ecosystem flows, run live baseline & Nym Mixnet probes, trigger 4 fail-closed bypass drills, and export SHA-256 verified Markdown reports.`
+- **X / Twitter Post Draft (256 chars)**:
   `Built HopProof for the BNB Privacy Hackathon (Nym track): a fail-closed Nym Mixnet guard & verifiable routing auditor for BSC Testnet, opBNB & Greenfield. Test 4 zero-leak bypass drills, benchmark multi-flow latency & export SHA-256 reports. #BNBChain #Nym`
-- **Video Description (215 chars)**:
+- **Video Description (213 chars)**:
   `3-minute walkthrough of HopProof: Nym Mixnet traffic coverage across BSC/opBNB/Greenfield, live routing audit with honest provenance badges, fail-closed chaos drills (0 leaks), and SHA-256 report CLI verification.`

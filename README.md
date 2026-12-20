@@ -40,6 +40,7 @@ node packages/cli/dist/cli.js flows
 node packages/cli/dist/cli.js gateways
 
 # Run live routing audit and export SHA-256 verified reports
+# (add --redact-direct-ip to mask the runner's direct egress IP before sharing)
 node packages/cli/dist/cli.js audit --live-nym --samples 3 \
   --out-json docs/sample-audit-report.json \
   --out-md docs/sample-audit-report.md
@@ -47,6 +48,8 @@ node packages/cli/dist/cli.js audit --live-nym --samples 3 \
 # Verify cryptographic integrity of a saved JSON report
 node packages/cli/dist/cli.js verify-report docs/sample-audit-report.json
 ```
+
+> **Note on sample report egress IP**: `docs/sample-audit-report.{json,md}` records the public egress IP (`56.10.150.108`) of the audit runner node used during verification to preserve deterministic SHA-256 integrity (`dc15834ad274e6f2af49e518257f3a693a3c9b1418067d565b47b7718541c739`). Operators generating new shareable reports can pass `--redact-direct-ip`.
 
 ## License
 
