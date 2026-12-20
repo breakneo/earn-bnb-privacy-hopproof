@@ -1,0 +1,16 @@
+{
+  "name": "@hopproof/cli",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "hopproof": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node ./dist/cli.js"
+  },
+  "dependencies": {
+    "@hopproof/core": "0.1.0"
+  }
+}
