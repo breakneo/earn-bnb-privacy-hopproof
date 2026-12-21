@@ -171,11 +171,13 @@ export function BnbInspectorSection({
     <section
       id="inspector"
       className="section-block"
-      aria-labelledby="inspector-h2"
+      aria-labelledby="inspector-h1"
     >
       <div className="section-head">
         <div>
-          <h2 id="inspector-h2">BNB Testnet and opBNB live RPC inspector</h2>
+          <h1 id="inspector-h1" className="panel-title">
+            BNB Testnet and opBNB live RPC inspector
+          </h1>
           <p className="section-desc">
             Verify live public JSON-RPC reads (<code>eth_chainId</code>,{' '}
             <code>eth_blockNumber</code>, <code>eth_gasPrice</code>,{' '}
