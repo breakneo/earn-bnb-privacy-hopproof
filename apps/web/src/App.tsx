@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DirectBaselineTransport,
   FailClosedGuard,
   NymMixnetTransport,
   pickHealthyNymGateway,
   runFullRoutingAudit,
+  verifySignedRoutingReport,
   type AuditEvent,
   type ChaosDrillResult,
   type CircuitState,
@@ -17,14 +18,30 @@ import sampleReportData from './data/sampleAuditReport.json';
 import { AuditRunnerSection } from './components/AuditRunnerSection';
 import { BnbInspectorSection } from './components/BnbInspectorSection';
 import { ChaosDrillSection } from './components/ChaosDrillSection';
-import { HeaderBar } from './components/HeaderBar';
+import {
+  HeaderBar,
+  WORKSPACE_TABS,
+  type WorkspaceTabId
+} from './components/HeaderBar';
 import { LatencyReportSection } from './components/LatencyReportSection';
 import {
-  TopologySection,
+  OverviewSection,
   type TopologyMode
-} from './components/TopologySection';
+} from './components/OverviewSection';
+import { PolicyMatrixSection } from './components/PolicyMatrixSection';
 
 const INITIAL_REPORT = sampleReportData as unknown as RoutingAuditReport;
+
+const VALID_TABS = new Set<WorkspaceTabId>(WORKSPACE_TABS.map((t) => t.id));
+
+function resolveTabFromHash(hash: string): WorkspaceTabId {
+  const clean = hash.replace(/^#/, '').trim().toLowerCase();
+  if (clean === '' || clean === 'top' || clean === 'topology') return 'overview';
+  if (VALID_TABS.has(clean as WorkspaceTabId)) {
+    return clean as WorkspaceTabId;
+  }
+  return 'overview';
+}
 
 export function App() {
   const nymTransportRef = useRef<NymMixnetTransport | null>(null);
@@ -43,7 +60,12 @@ export function App() {
     });
   }, []);
 
+  const [activeTab, setActiveTab] = useState<WorkspaceTabId>(() =>
+    typeof window !== 'undefined' ? resolveTabFromHash(window.location.hash) : 'overview'
+  );
+
   const [report, setReport] = useState<RoutingAuditReport>(INITIAL_REPORT);
+  const [reportVerified, setReportVerified] = useState<boolean | null>(null);
   const [isLiveBrowserRun, setIsLiveBrowserRun] = useState(false);
   const [browserNymConnected, setBrowserNymConnected] = useState(false);
   const [runningAudit, setRunningAudit] = useState(false);
@@ -70,6 +92,48 @@ export function App() {
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [blockedCount, setBlockedCount] = useState<number>(0);
   const [clearnetLeakCount, setClearnetLeakCount] = useState<number>(0);
+
+  useEffect(() => {
+    const onHashOrPop = () => {
+      setActiveTab(resolveTabFromHash(window.location.hash));
+    };
+    window.addEventListener('hashchange', onHashOrPop);
+    window.addEventListener('popstate', onHashOrPop);
+    return () => {
+      window.removeEventListener('hashchange', onHashOrPop);
+      window.removeEventListener('popstate', onHashOrPop);
+    };
+  }, []);
+
+  useEffect(() => {
+    const tabMeta = WORKSPACE_TABS.find((t) => t.id === activeTab);
+    if (tabMeta) {
+      document.title = tabMeta.pageTitle;
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    let active = true;
+    setReportVerified(null);
+    verifySignedRoutingReport(report)
+      .then((res) => {
+        if (active) setReportVerified(res.valid);
+      })
+      .catch(() => {
+        if (active) setReportVerified(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [report]);
+
+  function handleSelectTab(tab: WorkspaceTabId) {
+    setActiveTab(tab);
+    const targetHash = `#${tab}`;
+    if (typeof window !== 'undefined' && window.location.hash !== targetHash) {
+      window.history.pushState(null, '', targetHash);
+    }
+  }
 
   function syncGuardState() {
     const stats = guard.getStats();
@@ -109,7 +173,6 @@ export function App() {
           `Auto-filled preferred entry gateway ${picker.recommended.identityKey.slice(0, 12)}… (${picker.recommended.protocol.toUpperCase()} ${picker.recommended.rttMs}ms).`
         );
       } else {
-        // Avoid duplicating picker.diagnosticNote which is already shown inside gateway-probe-results
         setProgressText('');
       }
     } catch (err) {
@@ -242,7 +305,7 @@ export function App() {
     guard.resetCircuit();
     setSessionDrills({});
     setChaosNotice(
-      'Circuit reset to MIXNET_HEALTHY — active drill states cleared; live session block count and event log preserved.'
+      'Circuit reset to healthy guard standby — active drill states cleared; live session block count and event log preserved.'
     );
     syncGuardState();
   }
@@ -258,81 +321,126 @@ export function App() {
     report.payload.environment.nymTransportMode ?? 'ws-9000'
   ].join(' · ');
 
-  return (
-    <div id="top">
-      <HeaderBar circuitState={circuitState} topologyMode={topologyMode} />
+  const sessionDrillsPassed = Object.values(sessionDrills).filter(
+    (d) => d?.blocked
+  ).length;
 
-      <main className="workspace">
-        <div className="workspace-header">
-          <div>
-            <h1 className="workspace-title">
-              Fail-closed Nym Mixnet audit console for BNB Chain
-            </h1>
-            <p className="workspace-lead">
-              Inspect classified RPC and storage flows across BSC Testnet, opBNB Testnet,
-              and BNB Greenfield, verify zero-leak bypass protection, and export SHA-256
-              routing reports with zero wallet setup.
-            </p>
-          </div>
-          <div className="hero-actions">
-            <a href="#audit" className="btn-primary">
-              Run live audit
-            </a>
-            <a href="#chaos" className="btn-secondary">
-              Try chaos drills
-            </a>
-          </div>
+  return (
+    <div id="top" className="app-shell">
+      <HeaderBar
+        circuitState={circuitState}
+        topologyMode={topologyMode}
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+      />
+
+      <main className="workspace" data-testid="workspace-main">
+        <div
+          id="panel-overview"
+          role="tabpanel"
+          aria-labelledby="tab-overview"
+          className="tab-panel"
+          hidden={activeTab !== 'overview'}
+        >
+          <OverviewSection
+            report={report}
+            reportVerified={reportVerified}
+            circuitState={circuitState}
+            topologyMode={topologyMode}
+            snapshotMeta={snapshotMeta}
+            isLiveBrowserRun={isLiveBrowserRun}
+            blockedCount={blockedCount}
+            clearnetLeakCount={clearnetLeakCount}
+            sessionDrillsPassed={sessionDrillsPassed}
+            onSelectTab={handleSelectTab}
+          />
         </div>
 
-        <TopologySection
-          circuitState={circuitState}
-          topologyMode={topologyMode}
-          snapshotMeta={snapshotMeta}
-        />
+        <div
+          id="panel-policy"
+          role="tabpanel"
+          aria-labelledby="tab-policy"
+          className="tab-panel tab-panel-fill"
+          hidden={activeTab !== 'policy'}
+        >
+          <PolicyMatrixSection />
+        </div>
 
-        <AuditRunnerSection
-          report={report}
-          running={runningAudit}
-          probingGateways={probingGateways}
-          retryingMixnet={retryingMixnet}
-          progressText={progressText}
-          attemptLiveNym={attemptLiveNym}
-          samplesPerFlow={samplesPerFlow}
-          tlsMode={tlsMode}
-          preferredGateway={preferredGateway}
-          preferredIpr={preferredIpr}
-          gatewayPickerReport={gatewayPickerReport}
-          isLiveBrowserRun={isLiveBrowserRun}
-          browserNymConnected={browserNymConnected}
-          onToggleLiveNym={setAttemptLiveNym}
-          onChangeSamples={setSamplesPerFlow}
-          onChangeTlsMode={setTlsMode}
-          onChangePreferredGateway={setPreferredGateway}
-          onChangePreferredIpr={setPreferredIpr}
-          onPinGateway={handlePinGateway}
-          onProbeGateways={handleProbeGateways}
-          onRetryMixnet={handleRetryMixnet}
-          onRunAudit={handleRunAudit}
-          onRestoreSnapshot={handleRestoreSnapshot}
-        />
+        <div
+          id="panel-audit"
+          role="tabpanel"
+          aria-labelledby="tab-audit"
+          className="tab-panel"
+          hidden={activeTab !== 'audit'}
+        >
+          <AuditRunnerSection
+            report={report}
+            running={runningAudit}
+            probingGateways={probingGateways}
+            retryingMixnet={retryingMixnet}
+            progressText={progressText}
+            attemptLiveNym={attemptLiveNym}
+            samplesPerFlow={samplesPerFlow}
+            tlsMode={tlsMode}
+            preferredGateway={preferredGateway}
+            preferredIpr={preferredIpr}
+            gatewayPickerReport={gatewayPickerReport}
+            isLiveBrowserRun={isLiveBrowserRun}
+            browserNymConnected={browserNymConnected}
+            onToggleLiveNym={setAttemptLiveNym}
+            onChangeSamples={setSamplesPerFlow}
+            onChangeTlsMode={setTlsMode}
+            onChangePreferredGateway={setPreferredGateway}
+            onChangePreferredIpr={setPreferredIpr}
+            onPinGateway={handlePinGateway}
+            onProbeGateways={handleProbeGateways}
+            onRetryMixnet={handleRetryMixnet}
+            onRunAudit={handleRunAudit}
+            onRestoreSnapshot={handleRestoreSnapshot}
+          />
+        </div>
 
-        <ChaosDrillSection
-          circuitState={circuitState}
-          snapshotDrills={report.payload.failClosedVerification.drills}
-          sessionDrills={sessionDrills}
-          chaosNotice={chaosNotice}
-          auditEvents={auditEvents}
-          blockedCount={blockedCount}
-          clearnetLeakCount={clearnetLeakCount}
-          runningDrills={runningDrills}
-          onTriggerDrill={handleTriggerDrill}
-          onRunAllDrills={handleRunAllDrills}
-          onResetCircuit={handleResetCircuit}
-        />
+        <div
+          id="panel-chaos"
+          role="tabpanel"
+          aria-labelledby="tab-chaos"
+          className="tab-panel tab-panel-fill"
+          hidden={activeTab !== 'chaos'}
+        >
+          <ChaosDrillSection
+            circuitState={circuitState}
+            snapshotDrills={report.payload.failClosedVerification.drills}
+            sessionDrills={sessionDrills}
+            chaosNotice={chaosNotice}
+            auditEvents={auditEvents}
+            blockedCount={blockedCount}
+            clearnetLeakCount={clearnetLeakCount}
+            runningDrills={runningDrills}
+            onTriggerDrill={handleTriggerDrill}
+            onRunAllDrills={handleRunAllDrills}
+            onResetCircuit={handleResetCircuit}
+          />
+        </div>
 
-        <LatencyReportSection report={report} />
+        <div
+          id="panel-report"
+          role="tabpanel"
+          aria-labelledby="tab-report"
+          className="tab-panel tab-panel-fill"
+          hidden={activeTab !== 'report'}
+        >
+          <LatencyReportSection report={report} verified={reportVerified} />
+        </div>
 
-        <BnbInspectorSection guard={guard} onGuardMutated={syncGuardState} />
+        <div
+          id="panel-inspector"
+          role="tabpanel"
+          aria-labelledby="tab-inspector"
+          className="tab-panel"
+          hidden={activeTab !== 'inspector'}
+        >
+          <BnbInspectorSection guard={guard} onGuardMutated={syncGuardState} />
+        </div>
       </main>
 
       <footer className="site-footer">

@@ -49,10 +49,11 @@
   --danger-bg: light-dark(#fee2e2, #450a0a);
   --danger-border: light-dark(#fca5a5, #b91c1c);
 
-  /* Motion */
+  /* Motion & fluid edge spacing */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --radius-sm: 6px;
   --radius-md: 10px;
+  --edge-pad: clamp(12px, 2vw, 28px);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -101,10 +101,12 @@ export function AuditRunnerSection({
           : 'status-neutral';
 
   return (
-    <section id="audit" className="section-block" aria-labelledby="audit-h2">
+    <section id="audit" className="section-block" aria-labelledby="audit-h1">
       <div className="section-head">
         <div>
-          <h2 id="audit-h2">One-click routing audit and Echo IP proof</h2>
+          <h1 id="audit-h1" className="panel-title">
+            One-click routing audit and Echo IP proof
+          </h1>
           <p className="section-desc">
             Run live Echo IP comparison, multi-flow BNB benchmarks, and all 4 fail-closed
             drills directly from the browser without connecting a wallet. Provenance
