@@ -52,13 +52,10 @@ npx wrangler pages deploy apps/web/dist --project-name hopproof
 
 ## 4. Deploy to GitHub Pages
 
-1. Build with relative/subpath base if hosted under `/<repo>/`:
-   ```sh
-   npm ci && npm run build --workspace=@hopproof/core
-   npx --workspace=@hopproof/web vite build --base=/earn-bnb-privacy-hopproof/
-   ```
-2. Publish `apps/web/dist/` using `actions/upload-pages-artifact` + `actions/deploy-pages`.
-3. Note: GitHub Pages serves `.wasm` with `application/wasm` automatically and does not require `_headers` (since `COOP`/`COEP` is not needed for `smolmix-wasm`).
+1. `apps/web/vite.config.ts` is pre-configured with `base: './'`, so the static bundle works identically under both root (`/`) and repository subpaths (`/earn-bnb-privacy-hopproof/`) with zero 404s and hash-synchronized 6-tab navigation (`#overview` … `#inspector`).
+2. `.github/workflows/pages.yml` automatically builds `@hopproof/core`, `@hopproof/cli`, and `@hopproof/web`, runs `npm test`, and publishes `apps/web/dist/` via `actions/upload-pages-artifact` + `actions/deploy-pages` on every push to `main`.
+3. Enable **Settings → Pages → Build and deployment → Source: GitHub Actions** (note: GitHub requires either a public repository or GitHub Pro/Enterprise for private Pages).
+4. GitHub Pages serves `.wasm` with `application/wasm` automatically and does not require `_headers` (since `COOP`/`COEP` is not needed for `smolmix-wasm`).
 
 ---
 
