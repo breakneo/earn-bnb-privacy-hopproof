@@ -65,6 +65,8 @@ export function App() {
     Partial<Record<FaultScenario, ChaosDrillResult>>
   >({});
   const [chaosNotice, setChaosNotice] = useState<string>('');
+  const [runningDrills, setRunningDrills] = useState(false);
+  const drillsLockRef = useRef(false);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [blockedCount, setBlockedCount] = useState<number>(0);
   const [clearnetLeakCount, setClearnetLeakCount] = useState<number>(0);
@@ -193,26 +195,46 @@ export function App() {
   }
 
   async function handleTriggerDrill(scenario: FaultScenario) {
+    if (drillsLockRef.current) return;
+    drillsLockRef.current = true;
+    setRunningDrills(true);
     setChaosNotice('');
-    const result = await guard.runChaosDrill(scenario, 'bsc-eth-send-raw-tx');
-    setSessionDrills((prev) => ({ ...prev, [scenario]: result }));
-    syncGuardState();
+    try {
+      const result = await guard.runChaosDrill(scenario, 'bsc-eth-send-raw-tx');
+      setSessionDrills((prev) => ({ ...prev, [scenario]: result }));
+      syncGuardState();
+    } finally {
+      window.setTimeout(() => {
+        drillsLockRef.current = false;
+        setRunningDrills(false);
+      }, 350);
+    }
   }
 
   async function handleRunAllDrills() {
+    if (drillsLockRef.current) return;
+    drillsLockRef.current = true;
+    setRunningDrills(true);
     setChaosNotice('');
-    const scenarios: FaultScenario[] = [
-      'gateway_down',
-      'timeout',
-      'dns_leak_attempt',
-      'invalid_exit_ip'
-    ];
-    const nextDrills: Partial<Record<FaultScenario, ChaosDrillResult>> = {};
-    for (const s of scenarios) {
-      nextDrills[s] = await guard.runChaosDrill(s, 'bsc-eth-send-raw-tx');
+    try {
+      const scenarios: FaultScenario[] = [
+        'gateway_down',
+        'timeout',
+        'dns_leak_attempt',
+        'invalid_exit_ip'
+      ];
+      const nextDrills: Partial<Record<FaultScenario, ChaosDrillResult>> = {};
+      for (const s of scenarios) {
+        nextDrills[s] = await guard.runChaosDrill(s, 'bsc-eth-send-raw-tx');
+      }
+      setSessionDrills(nextDrills);
+      syncGuardState();
+    } finally {
+      window.setTimeout(() => {
+        drillsLockRef.current = false;
+        setRunningDrills(false);
+      }, 400);
     }
-    setSessionDrills(nextDrills);
-    syncGuardState();
   }
 
   function handleResetCircuit() {
@@ -238,7 +260,7 @@ export function App() {
 
   return (
     <div id="top">
-      <HeaderBar circuitState={circuitState} />
+      <HeaderBar circuitState={circuitState} topologyMode={topologyMode} />
 
       <main className="workspace">
         <div className="workspace-header">
@@ -251,6 +273,14 @@ export function App() {
               and BNB Greenfield, verify zero-leak bypass protection, and export SHA-256
               routing reports with zero wallet setup.
             </p>
+          </div>
+          <div className="hero-actions">
+            <a href="#audit" className="btn-primary">
+              Run live audit
+            </a>
+            <a href="#chaos" className="btn-secondary">
+              Try chaos drills
+            </a>
           </div>
         </div>
 
@@ -273,6 +303,7 @@ export function App() {
           preferredIpr={preferredIpr}
           gatewayPickerReport={gatewayPickerReport}
           isLiveBrowserRun={isLiveBrowserRun}
+          browserNymConnected={browserNymConnected}
           onToggleLiveNym={setAttemptLiveNym}
           onChangeSamples={setSamplesPerFlow}
           onChangeTlsMode={setTlsMode}
@@ -293,6 +324,7 @@ export function App() {
           auditEvents={auditEvents}
           blockedCount={blockedCount}
           clearnetLeakCount={clearnetLeakCount}
+          runningDrills={runningDrills}
           onTriggerDrill={handleTriggerDrill}
           onRunAllDrills={handleRunAllDrills}
           onResetCircuit={handleResetCircuit}

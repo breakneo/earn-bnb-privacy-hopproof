@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { CircuitState } from '@hopproof/core';
+import type { TopologyMode } from './TopologySection';
 
 interface HeaderBarProps {
   circuitState: CircuitState;
+  topologyMode: TopologyMode;
 }
 
 function getSystemPrefersDark(): boolean {
@@ -20,7 +22,7 @@ function getRenderedScheme(): 'light' | 'dark' {
   return getSystemPrefersDark() ? 'dark' : 'light';
 }
 
-export function HeaderBar({ circuitState }: HeaderBarProps) {
+export function HeaderBar({ circuitState, topologyMode }: HeaderBarProps) {
   const [renderedScheme, setRenderedScheme] = useState<'light' | 'dark'>(() =>
     getRenderedScheme()
   );
@@ -68,12 +70,37 @@ export function HeaderBar({ circuitState }: HeaderBarProps) {
     setRenderedScheme(target);
   }
 
+  const isLiveBrowserTunnel = topologyMode === 'live_connected';
+  const isSnapshotMode = topologyMode === 'snapshot_verified';
+
   const circuitClass =
-    circuitState === 'MIXNET_HEALTHY'
-      ? 'healthy'
+    circuitState === 'CIRCUIT_OPEN_FAIL_CLOSED'
+      ? 'open'
       : circuitState === 'DEGRADED_RETRYING'
         ? 'degraded'
-        : 'open';
+        : isLiveBrowserTunnel
+          ? 'healthy'
+          : isSnapshotMode
+            ? 'snapshot'
+            : 'degraded';
+
+  const badgeLabel =
+    circuitState !== 'MIXNET_HEALTHY'
+      ? circuitState
+      : isLiveBrowserTunnel
+        ? 'MIXNET_HEALTHY'
+        : isSnapshotMode
+          ? 'GUARD_READY · SNAPSHOT'
+          : 'GUARD_READY · STANDBY';
+
+  const badgeTitle =
+    circuitState !== 'MIXNET_HEALTHY'
+      ? `Fail-Closed Guard circuit breaker state: ${circuitState}`
+      : isLiveBrowserTunnel
+        ? 'Live browser Nym Mixnet tunnel is connected and healthy'
+        : isSnapshotMode
+          ? 'Fail-Closed Guard ready; displaying SHA-256 verified CLI snapshot (browser Nym tunnel not connected yet)'
+          : 'Fail-Closed Guard ready in fail-closed standby; browser Nym tunnel is not connected';
 
   return (
     <header className="topbar">
@@ -96,9 +123,10 @@ export function HeaderBar({ circuitState }: HeaderBarProps) {
         <div className="topbar-controls">
           <span
             className={`circuit-readout ${circuitClass}`}
-            title="Fail-Closed Guard circuit breaker state"
+            title={badgeTitle}
+            data-testid="header-status-badge"
           >
-            {circuitState}
+            {badgeLabel}
           </span>
           <button
             type="button"

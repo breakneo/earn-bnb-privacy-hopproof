@@ -11,6 +11,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspace=@hopproof/core && npm run build --workspace=@hopproof/cli && npm run build --workspace=@hopproof/web",
+    "pretest": "npm run build --workspace=@hopproof/core && npm run build --workspace=@hopproof/cli",
     "test": "vitest run",
     "dev": "npm run dev --workspace=@hopproof/web",
     "cli": "npm run start --workspace=@hopproof/cli --"

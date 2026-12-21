@@ -14,6 +14,7 @@ interface ChaosDrillSectionProps {
   auditEvents: AuditEvent[];
   blockedCount: number;
   clearnetLeakCount: number;
+  runningDrills: boolean;
   onTriggerDrill: (scenario: FaultScenario) => void;
   onRunAllDrills: () => void;
   onResetCircuit: () => void;
@@ -34,6 +35,7 @@ export function ChaosDrillSection({
   auditEvents,
   blockedCount,
   clearnetLeakCount,
+  runningDrills,
   onTriggerDrill,
   onRunAllDrills,
   onResetCircuit
@@ -55,10 +57,21 @@ export function ChaosDrillSection({
         </div>
 
         <div className="inline-actions">
-          <button type="button" className="btn-primary" onClick={onRunAllDrills}>
-            Run all 4 drills
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={runningDrills}
+            onClick={onRunAllDrills}
+          >
+            {runningDrills ? 'Running drills...' : 'Run all 4 drills'}
           </button>
-          <button type="button" className="btn-secondary" onClick={onResetCircuit}>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={runningDrills}
+            title="Resets circuit breaker FSM to MIXNET_HEALTHY while preserving cumulative session blocked count and event log"
+            onClick={onResetCircuit}
+          >
             Reset circuit
           </button>
         </div>
@@ -75,7 +88,9 @@ export function ChaosDrillSection({
           <span className="metric-value tabular" data-testid="chaos-blocked-count">
             {blockedCount}
           </span>
-          <span className="metric-sub">Direct from guard.getStats().blockedCount</span>
+          <span className="metric-sub">
+            Cumulative session total (preserved when circuit FSM resets)
+          </span>
         </div>
         <div className="metric-cell">
           <span className="metric-label">Clearnet leaks detected</span>
@@ -130,6 +145,7 @@ export function ChaosDrillSection({
                 <button
                   type="button"
                   className="btn-secondary"
+                  disabled={runningDrills}
                   onClick={() => onTriggerDrill(scenario)}
                 >
                   {isTripped ? 'Re-run drill' : 'Run drill'}

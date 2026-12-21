@@ -496,6 +496,14 @@ export function TopologySection({
           <caption id="flow-matrix-caption">
             HopProof classified network flows and routing policies
           </caption>
+          <colgroup>
+            <col className="col-flow" />
+            <col className="col-network" />
+            <col className="col-op" />
+            <col className="col-policy" />
+            <col className="col-sensitivity" />
+            <col className="col-endpoint" />
+          </colgroup>
           <thead>
             <tr>
               <th>Flow ID</th>
@@ -519,25 +527,25 @@ export function TopologySection({
                   <th scope="row" className="mono flow-id-cell">
                     {flow.id}
                   </th>
-                  <td data-label="Network" className="mono">
+                  <td data-label="Network" className="mono network-cell">
                     {flow.domain}
                   </td>
-                  <td data-label="Operation" className="mono">
+                  <td data-label="Operation" className="mono op-cell">
                     {flow.rpcMethod
                       ? `${flow.method} ${flow.rpcMethod}`
                       : flow.method}
                   </td>
-                  <td data-label="Route policy">
+                  <td data-label="Route policy" className="policy-cell">
                     <span className={`status-cell ${policyClass}`}>
                       {flow.policy}
                     </span>
                   </td>
                   <td data-label="Sensitivity">{flow.sensitivity}</td>
-                  <td data-label="Endpoint & exception">
+                  <td data-label="Endpoint & exception" className="endpoint-rationale-cell">
                     <div className="mono endpoint-cell" title={flow.endpoint}>
                       {flow.endpoint}
                     </div>
-                    <div className="metric-sub">{flow.exceptionReason}</div>
+                    <div className="metric-sub rationale-text">{flow.exceptionReason}</div>
                   </td>
                 </tr>
               );
