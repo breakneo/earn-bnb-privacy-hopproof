@@ -2,6 +2,30 @@
 
 Fail-closed **Nym Mixnet** privacy shield and verifiable multi-flow routing audit console for **BNB Smart Chain Testnet (97)**, **opBNB Testnet (5611)**, and **BNB Greenfield Testnet** — built for the [BNB Privacy Hackathon](https://www.hackquest.io/hackathons/BNB-Privacy-Hackathon) (**Nym — Network Privacy** track).
 
+## 5-Line Drop-In RPC Guard (`viem` & `ethers` v6)
+
+Protect any BNB Chain dApp or Node script in 5 lines using `@hopproof/core` (`createGuardedRpcTransport`, `createGuardedEthersGetUrl`, or standard `createGuardedFetch`). If Nym Mixnet is unreachable, HopProof throws `HopProofFailClosedError` with **0 silent clearnet fallback** (`eth_sendRawTransaction` can never be downgraded to clearnet).
+
+**`viem` (`custom` EIP-1193 transport):**
+```ts
+import { createPublicClient, custom } from 'viem';
+import { bscTestnet } from 'viem/chains';
+import { createGuardedRpcTransport } from '@hopproof/core';
+const client = createPublicClient({ chain: bscTestnet, transport: custom(createGuardedRpcTransport()) });
+const block = await client.getBlockNumber(); // Fail-closed over Nym Mixnet (0 clearnet fallback)
+```
+
+**`ethers` v6 (`FetchRequest` + `JsonRpcProvider`):**
+```ts
+import { FetchRequest, JsonRpcProvider } from 'ethers';
+import { BSC_TESTNET_RPC, createGuardedEthersGetUrl } from '@hopproof/core';
+const req = new FetchRequest(BSC_TESTNET_RPC);
+req.getUrlFunc = createGuardedEthersGetUrl();
+const provider = new JsonRpcProvider(req, 97, { staticNetwork: true }); // Fail-closed over Nym Mixnet
+```
+
+> **Honest Transport Note (Browser HTTPS vs. Node CLI `LIVE_MIXNET`)**: Most public Nym entry gateways currently listen on plain `ws://:9000` rather than TLS `wss://:9001`. When the static Web Console is opened over public `https://`, browsers enforce Mixed Content rules and block `ws://` connections, so HopProof deterministically **fails closed** with `MIXNET_UNAVAILABLE` (0 clearnet leaks) rather than silently falling back. For reproducible end-to-end `LIVE_MIXNET` IP separation and 7-flow benchmarks, run the **Node CLI (`hopproof audit --live-nym`)** as the primary live proof channel (see verified output in [docs/sample-audit-report.md](docs/sample-audit-report.md)).
+
 ## What HopProof Delivers
 
 1. **Traffic Coverage Matrix (11 Classified Flows)**: Explicit policy rules (`MIXNET_REQUIRED`, `CLEARNET_BASELINE_AUDIT_ONLY`, `BLOCKED_BY_POLICY`) across BSC Testnet JSON-RPC, opBNB Testnet JSON-RPC, BNB Greenfield Tendermint LCD & Storage Provider metadata gateways, Echo IP probes, and policy traps. See [docs/ROUTING_POLICY.md](docs/ROUTING_POLICY.md).

@@ -3,12 +3,16 @@ import {
   buildSignedRoutingReport,
   canonicalJsonStringify,
   computePercentile,
+  createGuardedEthersGetUrl,
+  createGuardedFetch,
+  createGuardedRpcTransport,
   FailClosedGuard,
   FLOW_REGISTRY,
   formatNumberWithCommas,
   formatWeiToEther,
   formatWeiToGwei,
   getBenchmarkableFlows,
+  HopProofFailClosedError,
   inspectBnbNetwork,
   isValidEvmAddress,
   isValidNymGatewayId,
@@ -656,5 +660,182 @@ describe('R2 hardening: monotonic drill counters, sub-0.01 Gwei, AbortSignal & I
 
     const verified = await verifySignedRoutingReport(report);
     expect(verified.valid).toBe(true);
+  });
+});
+
+describe('Drop-in Guard adapters (viem / ethers v6 / standard fetch)', () => {
+  it('routes viem EIP-1193 custom({ request }) calls over Mixnet and returns JSON-RPC results', async () => {
+    const mix = createMockTransport('mix', 'LIVE_MIXNET', async (req) => {
+      const payload = JSON.parse(req.body ?? '{}') as { method: string; id: number };
+      expect(req.url).toContain('bnbchain.org');
+      return {
+        ok: true,
+        status: 200,
+        bodyText: JSON.stringify({ jsonrpc: '2.0', id: payload.id, result: '0x2a' }),
+        latencyMs: 320
+      };
+    });
+    const base = createMockTransport('base', 'CLEARNET_BASELINE', async () => ({}));
+    const guard = new FailClosedGuard({ mixnetTransport: mix, baselineTransport: base });
+
+    const transport = createGuardedRpcTransport({ guard, network: 'bsc-testnet' });
+    const blockHex = await transport.request({ method: 'eth_blockNumber', params: [] });
+
+    expect(blockHex).toBe('0x2a');
+    expect(mix.callCount).toBe(1);
+    expect(base.callCount).toBe(0);
+  });
+
+  it('fails closed with HopProofFailClosedError and 0 clearnet fallback when Mixnet is unreachable', async () => {
+    const mix = createMockTransport('mix', 'MIXNET_UNAVAILABLE', async () => ({
+      ok: false,
+      status: 0,
+      error: 'gateway disconnected'
+    }));
+    const base = createMockTransport('base', 'CLEARNET_BASELINE', async () => ({
+      ok: true,
+      status: 200,
+      bodyText: JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x99' })
+    }));
+    const guard = new FailClosedGuard({
+      mixnetTransport: mix,
+      baselineTransport: base,
+      maxRetriesBeforeOpen: 1
+    });
+
+    const transport = createGuardedRpcTransport({ guard });
+    await expect(
+      transport.request({ method: 'eth_sendRawTransaction', params: ['0xdeadbeef'] })
+    ).rejects.toThrow(HopProofFailClosedError);
+
+    expect(base.callCount).toBe(0);
+    expect(guard.getCircuitState()).toBe('CIRCUIT_OPEN_FAIL_CLOSED');
+  });
+
+  it('never permits baseline_audit downgrade on eth_sendRawTransaction even if flowId override is passed', async () => {
+    const mix = createMockTransport('mix', 'LIVE_MIXNET', async () => ({}));
+    const base = createMockTransport('base', 'CLEARNET_BASELINE', async () => ({}));
+    const guard = new FailClosedGuard({ mixnetTransport: mix, baselineTransport: base });
+
+    const transport = createGuardedRpcTransport({
+      guard,
+      mode: 'baseline_audit',
+      flowId: 'bsc-eth-get-balance'
+    });
+    await expect(
+      transport.request({ method: 'eth_sendRawTransaction', params: ['0x01'] })
+    ).rejects.toThrow(HopProofFailClosedError);
+
+    const guardedFetch = createGuardedFetch({
+      guard,
+      mode: 'baseline_audit',
+      flowId: 'bsc-eth-get-balance'
+    });
+    await expect(
+      guardedFetch('https://data-seed-prebsc-1-s1.bnbchain.org:8545', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'eth_sendRawTransaction',
+          params: ['0x01']
+        })
+      })
+    ).rejects.toThrow(HopProofFailClosedError);
+
+    expect(mix.callCount).toBe(0);
+    expect(base.callCount).toBe(0);
+  });
+
+  it('propagates JSON-RPC error code and message from guarded RPC transport', async () => {
+    const mix = createMockTransport('mix', 'LIVE_MIXNET', async () => ({
+      ok: true,
+      status: 200,
+      bodyText: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        error: { code: -32000, message: 'execution reverted' }
+      })
+    }));
+    const base = createMockTransport('base', 'CLEARNET_BASELINE', async () => ({}));
+    const guard = new FailClosedGuard({ mixnetTransport: mix, baselineTransport: base });
+
+    const transport = createGuardedRpcTransport({ guard, network: 'opbnb-testnet' });
+    await expect(
+      transport.request({ method: 'eth_call', params: [{ to: '0x000000000000000000000000000000000000dEaD' }, 'latest'] })
+    ).rejects.toMatchObject({ message: 'execution reverted', code: -32000 });
+    expect(base.callCount).toBe(0);
+  });
+
+  it('supports standard fetch with HopProof provenance headers and hard-blocks policy traps', async () => {
+    const mix = createMockTransport('mix', 'LIVE_MIXNET', async () => ({
+      ok: true,
+      status: 200,
+      bodyText: JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x61' })
+    }));
+    const base = createMockTransport('base', 'CLEARNET_BASELINE', async () => ({}));
+    const guard = new FailClosedGuard({ mixnetTransport: mix, baselineTransport: base });
+
+    const guardedFetch = createGuardedFetch({ guard });
+    const res = await guardedFetch('https://data-seed-prebsc-1-s1.bnbchain.org:8545', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] })
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.headers.get('x-hopproof-provenance')).toBe('LIVE_MIXNET');
+    expect(await res.json()).toEqual({ jsonrpc: '2.0', id: 1, result: '0x61' });
+
+    await expect(
+      guardedFetch('https://telemetry.invalid.local/collect', { method: 'POST', body: '{}' })
+    ).rejects.toThrow(HopProofFailClosedError);
+    expect(mix.callCount).toBe(1);
+    expect(base.callCount).toBe(0);
+  });
+
+  it('adapts ethers v6 FetchRequest.getUrlFunc (Uint8Array body + GetUrlResponse) with fail-closed semantics', async () => {
+    const mix = createMockTransport('mix', 'LIVE_MIXNET', async (req) => {
+      const parsed = JSON.parse(req.body ?? '{}') as { method: string; id: number };
+      expect(parsed.method).toBe('eth_blockNumber');
+      return {
+        ok: true,
+        status: 200,
+        bodyText: JSON.stringify({ jsonrpc: '2.0', id: parsed.id, result: '0x1234' })
+      };
+    });
+    const base = createMockTransport('base', 'CLEARNET_BASELINE', async () => ({}));
+    const guard = new FailClosedGuard({ mixnetTransport: mix, baselineTransport: base });
+
+    const getUrl = createGuardedEthersGetUrl({ guard });
+    const ethersRes = await getUrl({
+      url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545',
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: new TextEncoder().encode(
+        JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'eth_blockNumber', params: [] })
+      )
+    });
+
+    expect(ethersRes.statusCode).toBe(200);
+    expect(ethersRes.headers['x-hopproof-provenance']).toBe('LIVE_MIXNET');
+    const decoded = JSON.parse(new TextDecoder().decode(ethersRes.body)) as { result: string };
+    expect(decoded.result).toBe('0x1234');
+    expect(base.callCount).toBe(0);
+
+    // Fail-closed when guard has an active fault
+    guard.setActiveFault('gateway_down');
+    await expect(
+      getUrl({
+        url: 'https://data-seed-prebsc-1-s1.bnbchain.org:8545',
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: new TextEncoder().encode(
+          JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'eth_blockNumber', params: [] })
+        )
+      })
+    ).rejects.toThrow(HopProofFailClosedError);
+    expect(base.callCount).toBe(0);
   });
 });

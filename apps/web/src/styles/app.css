@@ -1349,6 +1349,119 @@ input[type='checkbox'][switch]:focus-visible {
   gap: 0.25rem;
 }
 
+/* Drop-in Guard snippet card inside Inspector */
+.dropin-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-subtle);
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  min-inline-size: 0;
+}
+
+.dropin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 0.85rem;
+}
+
+.dropin-title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 650;
+  color: var(--ink-primary);
+}
+
+.dropin-sub {
+  margin: 0.14rem 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-muted);
+}
+
+.dropin-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.copy-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.copy-snippet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  min-inline-size: 24px;
+  min-block-size: 32px;
+  padding: 0.36rem 0.72rem;
+}
+
+.copy-snippet-btn[data-copied] {
+  border-color: var(--ok-border);
+  background-color: var(--ok-bg);
+  color: var(--ok-ink);
+}
+
+.copy-snippet-btn[data-failed] {
+  border-color: var(--danger-border);
+  background-color: var(--danger-bg);
+  color: var(--danger-ink);
+}
+
+.copy-status-tip {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ok-ink);
+  opacity: 0;
+  white-space: nowrap;
+  transition: opacity 160ms var(--ease-out);
+  pointer-events: none;
+}
+
+.copy-status-tip.is-visible {
+  opacity: 1;
+}
+
+.copy-status-tip.is-error {
+  color: var(--danger-ink);
+}
+
+.snippet-pre {
+  margin: 0;
+  padding: 0.72rem 0.88rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-code);
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  overflow-x: auto;
+  max-inline-size: 100%;
+  overscroll-behavior-x: contain;
+}
+
+.snippet-pre:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dropin-note {
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  line-height: 1.42;
+}
+
 /* Inspector form */
 .inspector-form {
   display: flex;
@@ -1522,7 +1635,6 @@ input[type='checkbox'][switch]:focus-visible {
     min-block-size: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   .tab-panel-fill {

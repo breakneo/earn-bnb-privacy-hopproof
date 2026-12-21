@@ -18,6 +18,50 @@ interface Eip1193Provider {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
 }
 
+type DropInSdk = 'viem' | 'ethers';
+
+const DROP_IN_SNIPPETS: Record<DropInSdk, { label: string; code: string }> = {
+  viem: {
+    label: 'viem',
+    code: [
+      "import { createPublicClient, custom } from 'viem';",
+      "import { bscTestnet } from 'viem/chains';",
+      "import { createGuardedRpcTransport } from '@hopproof/core';",
+      'const client = createPublicClient({ chain: bscTestnet, transport: custom(createGuardedRpcTransport()) });',
+      'const block = await client.getBlockNumber(); // Fail-closed over Nym Mixnet (0 clearnet fallback)'
+    ].join('\n')
+  },
+  ethers: {
+    label: 'ethers v6',
+    code: [
+      "import { FetchRequest, JsonRpcProvider } from 'ethers';",
+      "import { BSC_TESTNET_RPC, createGuardedEthersGetUrl } from '@hopproof/core';",
+      'const req = new FetchRequest(BSC_TESTNET_RPC);',
+      'req.getUrlFunc = createGuardedEthersGetUrl();',
+      'const provider = new JsonRpcProvider(req, 97, { staticNetwork: true }); // Fail-closed over Nym Mixnet'
+    ].join('\n')
+  }
+};
+
+function legacyCopyText(text: string): boolean {
+  if (typeof document === 'undefined') return false;
+  const previousFocus = document.activeElement as HTMLElement | null;
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.setAttribute('readonly', '');
+  field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+  document.body.append(field);
+  field.select();
+  try {
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  } finally {
+    field.remove();
+    previousFocus?.focus?.({ preventScroll: true });
+  }
+}
+
 declare global {
   interface Window {
     ethereum?: Eip1193Provider;
@@ -44,8 +88,13 @@ export function BnbInspectorSection({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [cancelNotice, setCancelNotice] = useState<string>('');
   const [walletNotice, setWalletNotice] = useState<string>('');
+  const [dropInSdk, setDropInSdk] = useState<DropInSdk>('viem');
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [copyStatusText, setCopyStatusText] = useState<string>('');
 
   const abortRef = useRef<AbortController | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const lastAnnouncementRef = useRef<string>('');
 
   useEffect(() => {
     if (!loading) return;
@@ -58,8 +107,44 @@ export function BnbInspectorSection({
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
     };
   }, []);
+
+  async function handleCopyDropInSnippet() {
+    const code = DROP_IN_SNIPPETS[dropInSdk].code;
+    let ok = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(code);
+        ok = true;
+      } else {
+        ok = legacyCopyText(code);
+      }
+    } catch {
+      ok = legacyCopyText(code);
+    }
+
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+    }
+
+    let message = ok ? 'Copied' : 'Copy failed';
+    if (message === lastAnnouncementRef.current) {
+      message += '\u00A0';
+    }
+    lastAnnouncementRef.current = message;
+
+    setCopyState(ok ? 'copied' : 'failed');
+    setCopyStatusText(message);
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopyState('idle');
+      setCopyStatusText('');
+      copyTimerRef.current = null;
+    }, 2000);
+  }
 
   function handleCancelQuery() {
     abortRef.current?.abort();
@@ -385,6 +470,122 @@ export function BnbInspectorSection({
           </div>
         </div>
       )}
+
+      <div
+        className="dropin-card"
+        data-testid="dropin-guard-card"
+        aria-labelledby="dropin-guard-h2"
+      >
+        <div className="dropin-head">
+          <div>
+            <h2 id="dropin-guard-h2" className="dropin-title">
+              Drop-in RPC guard (5-line integration)
+            </h2>
+            <p className="dropin-sub">
+              Route BNB Chain JSON-RPC reads &amp; raw tx broadcasts through{' '}
+              <code>@hopproof/core</code> with strict fail-closed protection (also
+              exports <code>createGuardedFetch()</code> for standard Fetch).
+            </p>
+          </div>
+
+          <div className="dropin-controls">
+            <div
+              className="segmented"
+              role="radiogroup"
+              aria-label="Drop-in SDK example"
+            >
+              {(['viem', 'ethers'] as const).map((sdk) => (
+                <label key={sdk}>
+                  <input
+                    type="radio"
+                    name="dropin-sdk"
+                    value={sdk}
+                    checked={dropInSdk === sdk}
+                    onChange={() => {
+                      setDropInSdk(sdk);
+                      if (copyTimerRef.current !== null) {
+                        window.clearTimeout(copyTimerRef.current);
+                        copyTimerRef.current = null;
+                      }
+                      setCopyState('idle');
+                      setCopyStatusText('');
+                    }}
+                  />
+                  {DROP_IN_SNIPPETS[sdk].label}
+                </label>
+              ))}
+            </div>
+
+            <span className="copy-control">
+              <button
+                type="button"
+                className="btn-secondary copy-snippet-btn"
+                onClick={handleCopyDropInSnippet}
+                data-copied={copyState === 'copied' ? '' : undefined}
+                data-failed={copyState === 'failed' ? '' : undefined}
+                data-testid="copy-dropin-btn"
+              >
+                {copyState === 'copied' ? (
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                ) : (
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                )}
+                <span>Copy snippet</span>
+              </button>
+              <span
+                className={`copy-status-tip ${copyStatusText ? 'is-visible' : ''} ${copyState === 'failed' ? 'is-error' : ''}`}
+                role="status"
+                aria-live="polite"
+                data-testid="copy-dropin-status"
+              >
+                {copyStatusText}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        <pre
+          className="snippet-pre"
+          tabIndex={0}
+          aria-label={`${DROP_IN_SNIPPETS[dropInSdk].label} fail-closed guard code example`}
+          data-testid="dropin-snippet-pre"
+        >
+          <code>{DROP_IN_SNIPPETS[dropInSdk].code}</code>
+        </pre>
+
+        <div className="dropin-note">
+          <strong>Browser vs. CLI note:</strong> Public HTTPS pages cannot dial plain{' '}
+          <code>ws://</code> Nym entry gateways due to browser Mixed Content security
+          rules, so HopProof fails closed in restricted browser environments. Use the
+          Node CLI (<code>hopproof audit --live-nym</code>) or a <code>wss://</code>{' '}
+          gateway for live <code>LIVE_MIXNET</code> proof.
+        </div>
+      </div>
     </section>
   );
 }
