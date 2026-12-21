@@ -56,6 +56,70 @@ Usage:
 `);
 }
 
+function hasHelpFlag(args: string[]): boolean {
+  return args.includes('--help') || args.includes('-h');
+}
+
+function printSubcommandHelp(command: 'flows' | 'gateways' | 'audit' | 'verify-report'): void {
+  switch (command) {
+    case 'flows':
+      console.log(`Usage: hopproof flows [--json]
+
+Print the complete BNB Testnet / opBNB / Greenfield flow classification matrix.
+
+Options:
+  --json         Output flow definitions as formatted JSON
+  -h, --help     Show this help message
+`);
+      return;
+    case 'gateways':
+      console.log(`Usage: hopproof gateways [options]
+
+Probe Nym mainnet entry gateways from the official directory API and rank live nodes.
+
+Options:
+  --tls-mode <auto|wss|ws>   Gateway WebSocket transport probe mode (default: auto)
+  --max <n>                  Max gateway candidates to probe (default: 8)
+  --json                     Output JSON report
+  -h, --help                 Show this help message
+`);
+      return;
+    case 'audit':
+      console.log(`Usage: hopproof audit [options]
+
+Run Echo IP baseline, optional live Nym Mixnet probe, 4 fail-closed chaos drills,
+and multi-flow latency benchmarks; export SHA-256 verified JSON & Markdown reports.
+
+Options:
+  --live-nym                 Attempt live @nymproject/mix-fetch tunnel (default: true)
+  --no-live-nym              Skip live Nym tunnel connection attempt
+  --preferred-gateway <id>   Pin Nym entry gateway Base58 ed25519 identity key
+  --preferred-ipr <addr>     Pin Nym exit IPR address (<id>.<enc>@<gateway>)
+  --tls-mode <auto|wss|ws>   Entry gateway WebSocket TLS mode (default: auto)
+  --no-auto-pick-gateway     Skip pre-connect directory health probing
+  --samples <n>              Samples per flow (default: 3)
+  --timeout-ms <ms>          Nym tunnel connect timeout in ms (default: 45000)
+  --request-timeout-ms <ms>  Per-request Mixnet timeout in ms (default: 35000)
+  --redact-direct-ip         Mask runner's direct clearnet egress IP in exported reports
+  --debug-nym                Enable verbose smolmix debug logging
+  --out-json <path>          Output JSON report path
+  --out-md <path>            Output Markdown report path
+  -h, --help                 Show this help message
+`);
+      return;
+    case 'verify-report':
+      console.log(`Usage: hopproof verify-report <report.json>
+
+Recompute canonical SHA-256 digest and strictly validate report top-level schema
+(allowed top-level keys: payload, integrity).
+
+Options:
+  -h, --help     Show this help message
+`);
+      return;
+  }
+}
+
 function getArgValue(args: string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);
   if (idx === -1 || idx + 1 >= args.length) return undefined;
@@ -69,6 +133,10 @@ function parseTlsMode(raw: string | undefined): NymTlsMode | null {
 }
 
 async function cmdFlows(args: string[]): Promise<number> {
+  if (hasHelpFlag(args)) {
+    printSubcommandHelp('flows');
+    return 0;
+  }
   const flows = listFlows();
   if (args.includes('--json')) {
     console.log(JSON.stringify(flows, null, 2));
@@ -92,6 +160,10 @@ async function cmdFlows(args: string[]): Promise<number> {
 }
 
 async function cmdGateways(args: string[]): Promise<number> {
+  if (hasHelpFlag(args)) {
+    printSubcommandHelp('gateways');
+    return 0;
+  }
   const tlsMode = parseTlsMode(getArgValue(args, '--tls-mode'));
   if (!tlsMode) {
     console.error('Error: --tls-mode must be one of auto, wss, or ws.');
@@ -133,6 +205,10 @@ async function cmdGateways(args: string[]): Promise<number> {
 }
 
 async function cmdAudit(args: string[]): Promise<number> {
+  if (hasHelpFlag(args)) {
+    printSubcommandHelp('audit');
+    return 0;
+  }
   const attemptLiveMixnet = !args.includes('--no-live-nym');
   const preferredGateway = getArgValue(args, '--preferred-gateway')?.trim();
   const preferredIpr = getArgValue(args, '--preferred-ipr')?.trim();
@@ -235,6 +311,11 @@ async function cmdAudit(args: string[]): Promise<number> {
 }
 
 export async function cmdVerifyReport(args: string[]): Promise<number> {
+  if (hasHelpFlag(args)) {
+    printSubcommandHelp('verify-report');
+    return 0;
+  }
+
   const target = args[0];
   if (!target) {
     console.error('Error: missing <report.json> path. Usage: hopproof verify-report <report.json>');
@@ -267,7 +348,15 @@ export async function cmdVerifyReport(args: string[]): Promise<number> {
     return 1;
   }
 
-  if (!parsed || typeof parsed !== 'object' || !parsed.payload || !parsed.integrity?.sha256) {
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed) ||
+    !parsed.payload ||
+    typeof parsed.payload !== 'object' ||
+    !parsed.integrity ||
+    typeof parsed.integrity.sha256 !== 'string'
+  ) {
     console.error(
       `Error: "${target}" is missing required HopProof report fields (payload / integrity.sha256).`
     );
@@ -286,6 +375,13 @@ export async function cmdVerifyReport(args: string[]): Promise<number> {
       `Fail-Closed Leaks: ${parsed.payload.failClosedVerification.totalClearnetLeaks}`
     );
     return 0;
+  }
+
+  if (result.unexpectedTopLevelKeys && result.unexpectedTopLevelKeys.length > 0) {
+    console.error(
+      `VERIFICATION FAILED (unexpected top-level keys: ${result.unexpectedTopLevelKeys.join(', ')}; allowed: payload, integrity)`
+    );
+    return 1;
   }
 
   console.error(`VERIFICATION FAILED (integrity mismatch!)`);

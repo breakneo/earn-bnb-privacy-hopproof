@@ -22,6 +22,7 @@ function formatTickMs(ms: number): string {
 
 export function LatencyReportSection({ report }: LatencyReportSectionProps) {
   const [activeTab, setActiveTab] = useState<'markdown' | 'json'>('markdown');
+  const [wrapLines, setWrapLines] = useState(true);
   const [scaleMode, setScaleMode] = useState<ScaleMode>('log');
   const [copyFeedback, setCopyFeedback] = useState<string>('');
   const [verified, setVerified] = useState<boolean | null>(null);
@@ -275,29 +276,40 @@ export function LatencyReportSection({ report }: LatencyReportSectionProps) {
       </div>
 
       <div>
-        <div
-          className="tablist"
-          role="tablist"
-          aria-label="Exportable routing audit report format"
-        >
-          <button
-            type="button"
-            role="tab"
-            id="tab-md"
-            aria-selected={activeTab === 'markdown'}
-            onClick={() => setActiveTab('markdown')}
+        <div className="report-tabs-bar">
+          <div
+            className="tablist"
+            role="tablist"
+            aria-label="Exportable routing audit report format"
           >
-            Markdown report
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="tab-json"
-            aria-selected={activeTab === 'json'}
-            onClick={() => setActiveTab('json')}
-          >
-            Signed JSON payload
-          </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-md"
+              aria-selected={activeTab === 'markdown'}
+              onClick={() => setActiveTab('markdown')}
+            >
+              Markdown report
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="tab-json"
+              aria-selected={activeTab === 'json'}
+              onClick={() => setActiveTab('json')}
+            >
+              Signed JSON payload
+            </button>
+          </div>
+
+          <label className="wrap-toggle">
+            <input
+              type="checkbox"
+              checked={wrapLines}
+              onChange={(e) => setWrapLines(e.target.checked)}
+            />
+            Wrap lines
+          </label>
         </div>
 
         <div
@@ -305,7 +317,10 @@ export function LatencyReportSection({ report }: LatencyReportSectionProps) {
           aria-labelledby="tab-md"
           hidden={activeTab !== 'markdown'}
         >
-          <pre className="report-preview" tabIndex={0}>
+          <pre
+            className={`report-preview ${wrapLines ? '' : 'is-nowrap'}`}
+            tabIndex={0}
+          >
             {markdownText}
           </pre>
         </div>
@@ -315,7 +330,10 @@ export function LatencyReportSection({ report }: LatencyReportSectionProps) {
           aria-labelledby="tab-json"
           hidden={activeTab !== 'json'}
         >
-          <pre className="report-preview" tabIndex={0}>
+          <pre
+            className={`report-preview ${wrapLines ? '' : 'is-nowrap'}`}
+            tabIndex={0}
+          >
             {jsonText}
           </pre>
         </div>

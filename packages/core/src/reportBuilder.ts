@@ -99,19 +99,34 @@ export async function buildSignedRoutingReport(
   };
 }
 
+const ALLOWED_REPORT_TOP_LEVEL_KEYS = new Set(['payload', 'integrity']);
+
+export function findUnexpectedReportTopLevelKeys(report: unknown): string[] {
+  if (!report || typeof report !== 'object' || Array.isArray(report)) {
+    return [];
+  }
+  return Object.keys(report as Record<string, unknown>).filter(
+    (key) => !ALLOWED_REPORT_TOP_LEVEL_KEYS.has(key)
+  );
+}
+
 export async function verifySignedRoutingReport(
   report: RoutingAuditReport
 ): Promise<{
   valid: boolean;
   expectedSha256: string;
   actualSha256: string;
+  unexpectedTopLevelKeys?: string[];
 }> {
+  const unexpectedTopLevelKeys = findUnexpectedReportTopLevelKeys(report);
   const canonical = canonicalJsonStringify(report.payload);
   const actualSha256 = await sha256Hex(canonical);
+  const hashMatches = actualSha256 === report.integrity.sha256;
   return {
-    valid: actualSha256 === report.integrity.sha256,
+    valid: hashMatches && unexpectedTopLevelKeys.length === 0,
     expectedSha256: report.integrity.sha256,
-    actualSha256
+    actualSha256,
+    ...(unexpectedTopLevelKeys.length > 0 ? { unexpectedTopLevelKeys } : {})
   };
 }
 

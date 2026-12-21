@@ -252,6 +252,14 @@ describe('ReportBuilder percentiles, SHA-256 signing & verification', () => {
     tampered.payload.echoIp.directIp = '1.1.1.1';
     const tamperedVerify = await verifySignedRoutingReport(tampered);
     expect(tamperedVerify.valid).toBe(false);
+
+    // Unexpected top-level key injection check
+    const injected = { ...structuredClone(report), note: 'FAKE_APPROVAL' };
+    const injectedVerify = await verifySignedRoutingReport(
+      injected as unknown as typeof report
+    );
+    expect(injectedVerify.valid).toBe(false);
+    expect(injectedVerify.unexpectedTopLevelKeys).toEqual(['note']);
   });
 
   it('summarizes partial failures accurately', () => {

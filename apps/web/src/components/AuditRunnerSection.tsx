@@ -20,6 +20,7 @@ interface AuditRunnerSectionProps {
   preferredIpr: string;
   gatewayPickerReport: GatewayPickerReport | null;
   isLiveBrowserRun: boolean;
+  browserNymConnected: boolean;
   onToggleLiveNym: (next: boolean) => void;
   onChangeSamples: (samples: number) => void;
   onChangeTlsMode: (mode: NymTlsMode) => void;
@@ -51,6 +52,7 @@ export function AuditRunnerSection({
   preferredIpr,
   gatewayPickerReport,
   isLiveBrowserRun,
+  browserNymConnected,
   onToggleLiveNym,
   onChangeSamples,
   onChangeTlsMode,
@@ -79,12 +81,24 @@ export function AuditRunnerSection({
 
   const busy = running || probingGateways || retryingMixnet;
 
-  const mixnetStatusClass =
-    environment.nymStatus === 'LIVE_CONNECTED'
-      ? 'status-ok'
-      : environment.nymStatus === 'UNAVAILABLE_FAIL_CLOSED'
-        ? 'status-warn'
-        : 'status-neutral';
+  const isSnapshotTunnelEvidence =
+    !isLiveBrowserRun && !browserNymConnected && environment.nymStatus === 'LIVE_CONNECTED';
+
+  const tunnelBadgeLabel = browserNymConnected
+    ? 'LIVE_CONNECTED'
+    : isSnapshotTunnelEvidence
+      ? 'SNAPSHOT_VERIFIED'
+      : environment.nymStatus;
+
+  const mixnetStatusClass = browserNymConnected
+    ? 'status-ok'
+    : isSnapshotTunnelEvidence
+      ? 'status-info'
+      : environment.nymStatus === 'LIVE_CONNECTED'
+        ? 'status-ok'
+        : environment.nymStatus === 'UNAVAILABLE_FAIL_CLOSED'
+          ? 'status-warn'
+          : 'status-neutral';
 
   return (
     <section id="audit" className="section-block" aria-labelledby="audit-h2">
@@ -152,6 +166,12 @@ export function AuditRunnerSection({
             </label>
           ))}
         </div>
+      </div>
+
+      <div className="field-hint">
+        Enabling the live browser Mixnet tunnel lazy-loads the Nym WebAssembly client
+        (~6.5 MB gzip) on first connect; initial page load downloads zero WASM and makes
+        zero third-party requests.
       </div>
 
       <details className="disclosure-panel">
@@ -358,11 +378,15 @@ export function AuditRunnerSection({
         <div className="metric-cell">
           <span className="metric-label">Nym SDK tunnel status</span>
           <span className="metric-value">
-            <span className={`status-cell ${mixnetStatusClass}`}>
-              {environment.nymStatus}
+            <span
+              className={`status-cell ${mixnetStatusClass}`}
+              data-testid="audit-tunnel-status-badge"
+            >
+              {tunnelBadgeLabel}
             </span>
           </span>
           <span className="metric-sub mono">
+            {isSnapshotTunnelEvidence ? 'CLI snapshot · ' : ''}
             {environment.nymSdkPackage}
             {environment.nymTransportMode ? ` · ${environment.nymTransportMode}` : ''}
             {environment.nymGateway ? ` · ${environment.nymGateway.slice(0, 10)}…` : ''}
